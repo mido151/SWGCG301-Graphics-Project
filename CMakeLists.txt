@@ -22,6 +22,10 @@ set(SOURCES
     vendor/glad/src/gl.c
     vendor/stb/stb_image.cpp
     vendor/tinyobjloader/tiny_obj_loader.cpp
+    Rendering/Framebuffer.cpp
+    Rendering/Framebuffer.h
+    Rendering/FullscreenTriangle.cpp
+    Rendering/FullscreenTriangle.h
     Shapes/shapes.cpp
     Shapes/shapes.h
     Shapes/TriangleShape.cpp
