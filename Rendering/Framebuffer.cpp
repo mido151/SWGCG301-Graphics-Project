@@ -1,7 +1,31 @@
 #include "Framebuffer.h"
 
+#include <GLFW/glfw3.h>
+
 Framebuffer::~Framebuffer() {
     release();
+}
+
+bool Framebuffer::resizeToWindow(GLFWwindow* window) {
+    if (window == nullptr) {
+        return false;
+    }
+
+    int framebufferWidth = 0;
+    int framebufferHeight = 0;
+    glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+    if (framebufferWidth <= 0 || framebufferHeight <= 0) {
+        return false;
+    }
+
+    if (framebufferWidth == width_ && framebufferHeight == height_) {
+        return complete_;
+    }
+
+    return resize(
+        static_cast<GLsizei>(framebufferWidth),
+        static_cast<GLsizei>(framebufferHeight)
+    );
 }
 
 bool Framebuffer::resize(GLsizei width, GLsizei height) {
@@ -9,8 +33,8 @@ bool Framebuffer::resize(GLsizei width, GLsizei height) {
         return false;
     }
 
-    if (width == width_ && height == height_ && complete_) {
-        return true;
+    if (width == width_ && height == height_) {
+        return complete_;
     }
 
     GLint previousDrawFramebuffer = 0;
