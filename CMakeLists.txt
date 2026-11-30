@@ -20,6 +20,8 @@ set(SOURCES
     ShaderLoader.cpp
     ShaderLoader.h
     vendor/glad/src/gl.c
+    vendor/stb/stb_image.cpp
+    vendor/tinyobjloader/tiny_obj_loader.cpp
     Shapes/shapes.cpp
     Shapes/shapes.h
     Shapes/TriangleShape.cpp
@@ -39,6 +41,9 @@ add_executable(SWGCG301-Graphics-Project ${SOURCES})
 target_include_directories(SWGCG301-Graphics-Project PRIVATE
    vendor/glfw/include
    vendor/glad/include
+   vendor/stb
+   vendor/tinyobjloader
+   vendor/glm
 )
 # This tells the linker to link the GLFW library to our executable.
 target_link_libraries(SWGCG301-Graphics-Project PRIVATE glfw)
