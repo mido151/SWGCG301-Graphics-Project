@@ -62,3 +62,46 @@ add_custom_command(TARGET SWGCG301-Graphics-Project POST_BUILD
     "${CMAKE_SOURCE_DIR}/shaders"
     "$<TARGET_FILE_DIR:SWGCG301-Graphics-Project>/shaders"
 )
+
+# Phase 2 - engine library (Nour): shaders, textures, samplers, meshes, asset loader, sky, config.
+add_library(engine STATIC
+    vendor/glad/src/gl.c
+    vendor/stb/stb_image.cpp                    # Hesham's: compiles stb_image once
+    vendor/tinyobjloader/tiny_obj_loader.cpp    # Hesham's: compiles tinyobjloader once
+    engine/common/errors.cpp
+    engine/diagnostics/gl-debug.cpp
+    engine/app/app-config.cpp
+    engine/shader/shader.cpp
+    engine/texture/texture-utils.cpp
+    engine/texture/sampler.cpp
+    engine/mesh/mesh-utils.cpp
+    engine/sky/sky.cpp
+    engine/asset-loader.cpp
+)
+# PUBLIC: anything that links to "engine" also gets these include folders and glfw.
+target_include_directories(engine PUBLIC
+    vendor/glfw/include
+    vendor/glad/include
+    vendor/glm          # GLM (math)
+    vendor/json         # nlohmann/json (scene files)
+    vendor/stb          # stb_image (textures)
+    vendor/tinyobjloader  # tinyobjloader (OBJ models)
+)
+target_link_libraries(engine PUBLIC glfw)
+target_compile_definitions(engine PUBLIC _CRT_SECURE_NO_WARNINGS)
+
+# Nour's standalone test of the assets + sky (works before the ECS/renderer are merged).
+add_executable(nour_demo demos/nour-assets-demo.cpp)
+target_link_libraries(nour_demo PRIVATE engine)
+
+# Task 97 - copy assets/ and config/ next to the exe after every build. Together with
+# our::goToExecutableFolder() this makes the exe work from any working directory.
+# To use it for another exe, call: copy_game_data(<target name>)
+function(copy_game_data TARGET_NAME)
+    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:${TARGET_NAME}>/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/config" "$<TARGET_FILE_DIR:${TARGET_NAME}>/config"
+        COMMENT "Copying assets/ and config/ next to ${TARGET_NAME}"
+    )
+endfunction()
+copy_game_data(nour_demo)
