@@ -1,0 +1,29 @@
+{
+    "assets": {
+        "shaders": {
+            "textured": { "vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag" }
+        },
+        "textures": {
+            "crystal":   "assets/textures/crystal.png",
+            "ground":    "assets/textures/ground.png",
+            "night_sky": "assets/textures/night_sky.png"
+        },
+        "samplers": {
+            "default": {
+                "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_REPEAT", "MAX_ANISOTROPY": 16
+            },
+            "sky": {
+                "MIN_FILTER": "GL_LINEAR", "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_CLAMP_TO_EDGE"
+            }
+        },
+        "meshes": {
+            "crystal": "assets/models/crystal.obj",
+            "ground":  { "type": "plane", "uvScale": 12 }
+        }
+    },
+    "renderer": {
+        "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] }
+    }
+}
