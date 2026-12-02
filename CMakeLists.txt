@@ -77,6 +77,8 @@ add_library(engine STATIC
     engine/mesh/mesh-utils.cpp
     engine/sky/sky.cpp
     engine/asset-loader.cpp
+    Rendering/Framebuffer.cpp                   # Hesham's: post-processing framebuffer
+    Rendering/FullscreenTriangle.cpp            # Hesham's: fullscreen triangle for post-processing
 )
 # PUBLIC: anything that links to "engine" also gets these include folders and glfw.
 target_include_directories(engine PUBLIC
