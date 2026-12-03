@@ -79,6 +79,10 @@ add_library(engine STATIC
     engine/asset-loader.cpp
     Rendering/Framebuffer.cpp                   # Hesham's: post-processing framebuffer
     Rendering/FullscreenTriangle.cpp            # Hesham's: fullscreen triangle for post-processing
+    engine/ecs/transform.cpp                    # Mohamed: ECS core (tasks 14-19)
+    engine/ecs/entity.cpp
+    engine/ecs/world.cpp
+    engine/ecs/component-factory.cpp
 )
 # PUBLIC: anything that links to "engine" also gets these include folders and glfw.
 target_include_directories(engine PUBLIC
@@ -107,3 +111,7 @@ function(copy_game_data TARGET_NAME)
     )
 endfunction()
 copy_game_data(nour_demo)
+
+# Mohamed's ECS tests (no window needed): build and run ecs_test after changing engine/ecs/.
+add_executable(ecs_test tests/ecs-test.cpp)
+target_link_libraries(ecs_test PRIVATE engine)
