@@ -23,6 +23,10 @@ namespace our {
         auto& registry = componentRegistry();
         auto it = registry.find(typeName);
         if (it == registry.end()) {
+            if (registry.empty()) {
+                fail("Unknown component '" + typeName + "'. No component types are registered yet.\n"
+                     "  Add them in registerAllComponents() in engine/ecs/component-factory.cpp.");
+            }
             std::vector<std::string> known;
             for (auto& [name, creator] : registry) known.push_back(name);
             failUnknownType("component", typeName, known);
