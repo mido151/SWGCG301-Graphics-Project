@@ -13,6 +13,7 @@
 #include "engine/app/app-config.hpp"
 #include "engine/app/application.hpp"
 #include "engine/common/errors.hpp"
+#include "engine/renderer/forward-renderer.hpp"
 
 int main(int argc, char** argv) {
     // Unbuffered stdout keeps "[info]" and "[error]" lines in the right order in a terminal or log.
@@ -31,7 +32,8 @@ int main(int argc, char** argv) {
     // Systems run every frame in this order. The renderer must be LAST. Add them here when ready:
     //   app.addSystem<our::FreeCameraControllerSystem>();   // Hesham (tasks 59-62)
     //   app.addSystem<our::MovementSystem>();               // Hesham (task 40)
-    //   app.addSystem<our::ForwardRenderer>();              // Rahma  (tasks 41-48)
+
+    app.addSystem<our::ForwardRenderer>();                  // Rahma  (tasks 41-48) - keep it LAST
 
     return app.run();
 }

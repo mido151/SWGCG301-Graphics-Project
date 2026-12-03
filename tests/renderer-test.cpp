@@ -1,0 +1,415 @@
+// ---------------------------------------------------------------------------------------------
+// renderer-test.cpp  (Rahma - tests for pipeline state, materials and the forward renderer)
+//
+//   Task 78: every pipeline state option is read from JSON correctly and setup() really puts it
+//            into OpenGL (checked with glGet...), including resetting what the previous object set.
+//   Task 79: transparent objects are sorted far -> near in WORLD space, opaque near -> far, and
+//            two overlapping transparent planes produce the right pixel color.
+//   Also:    material factory errors, clears after masks were turned off (task 48), a scene
+//            with no camera (task 47), the aspect ratio after a resize (task 47).
+//
+// It opens a HIDDEN window (an OpenGL context is needed) and renders into its own offscreen
+// framebuffer, so nothing appears on screen. Prints PASS/FAIL per check, returns 0 only if all pass.
+// Run it after changing engine/material/ or engine/renderer/.
+// ---------------------------------------------------------------------------------------------
+
+#include <cmath>
+#include <cstdlib>
+#include <cstdio>
+#include <string>
+
+#include <glad/gl.h>
+#include <GLFW/glfw3.h>
+#include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
+
+#include "../engine/app/app-config.hpp"
+#include "../engine/app/application.hpp"
+#include "../engine/asset-loader.hpp"
+#include "../engine/common/errors.hpp"
+#include "../engine/components/camera.hpp"
+#include "../engine/ecs/component-factory.hpp"
+#include "../engine/ecs/world.hpp"
+#include "../engine/material/material.hpp"
+#include "../engine/material/pipeline-state.hpp"
+#include "../engine/mesh/mesh.hpp"
+#include "../engine/renderer/forward-renderer.hpp"
+#include "../engine/shader/shader.hpp"
+#include "../engine/texture/sampler.hpp"
+#include "../engine/texture/texture2d.hpp"
+
+using namespace our;
+using json = nlohmann::json;
+
+static int failures = 0;
+static void check(bool condition, const std::string& what) {
+    std::printf("[%s] %s\n", condition ? "PASS" : "FAIL", what.c_str());
+    if (!condition) ++failures;
+}
+
+// True if `code` throws an EngineError whose message contains `expected`.
+template<typename F>
+static bool throwsWith(F code, const std::string& expected) {
+    try { code(); } catch (const EngineError& e) { return std::string(e.what()).find(expected) != std::string::npos; }
+    return false;
+}
+
+static GLint getInt(GLenum e) { GLint v = 0; glGetIntegerv(e, &v); return v; }
+static bool getBool(GLenum e) { GLboolean v = GL_FALSE; glGetBooleanv(e, &v); return v == GL_TRUE; }
+
+// ---- an offscreen framebuffer to render into and read pixels back from ----
+struct Offscreen {
+    GLuint fbo = 0, color = 0, depth = 0;
+    glm::ivec2 size;
+    explicit Offscreen(glm::ivec2 s) : size(s) {
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glGenRenderbuffers(1, &color);
+        glBindRenderbuffer(GL_RENDERBUFFER, color);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, size.x, size.y);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
+        glGenRenderbuffers(1, &depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size.x, size.y);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    }
+    ~Offscreen() {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteRenderbuffers(1, &color);
+        glDeleteRenderbuffers(1, &depth);
+    }
+    glm::ivec4 pixel(int x, int y) const {
+        unsigned char p[4] = {0, 0, 0, 0};
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+        return {p[0], p[1], p[2], p[3]};
+    }
+    glm::ivec4 center() const { return pixel(size.x / 2, size.y / 2); }
+};
+
+static bool closeColor(glm::ivec4 a, glm::ivec3 b, int tolerance = 3) {
+    return std::abs(a.r - b.r) <= tolerance && std::abs(a.g - b.g) <= tolerance && std::abs(a.b - b.b) <= tolerance;
+}
+static std::string str(glm::ivec4 c) {
+    return "(" + std::to_string(c.r) + ", " + std::to_string(c.g) + ", " + std::to_string(c.b) + ")";
+}
+
+// Loads a scene (assets + world) like the Application does, then lets the renderer read it.
+static void loadScene(const json& scene, World& world, ForwardRenderer& renderer, Application& app) {
+    world.clear();
+    clearAllAssets();
+    deserializeAllAssets(scene["assets"]);
+    if (scene.contains("world")) world.deserialize(scene["world"]);
+    renderer.onSceneLoaded(app, scene);
+}
+
+// ============================================================================ task 78 (no GL)
+
+static void testPipelineStateJson() {
+    std::printf("\n---- task 78: pipeline state from JSON ----\n");
+    PipelineState defaults;
+    check(!defaults.faceCulling.enabled && !defaults.depthTesting.enabled && !defaults.blending.enabled &&
+          defaults.depthMask && defaults.colorMask == glm::bvec4(true),
+          "defaults match OpenGL: culling, depth test and blending off; masks on");
+
+    PipelineState s;
+    s.deserialize(json::parse(R"({
+        "faceCulling":  { "enabled": true, "culledFace": "GL_FRONT", "frontFace": "GL_CW" },
+        "depthTesting": { "enabled": true, "function": "GL_GREATER" },
+        "blending": { "enabled": true, "equation": "GL_FUNC_REVERSE_SUBTRACT",
+                      "sourceFactor": "GL_CONSTANT_ALPHA", "destinationFactor": "GL_ONE_MINUS_CONSTANT_ALPHA",
+                      "constantColor": [0.1, 0.2, 0.3, 0.4] },
+        "colorMask": [true, false, true, false],
+        "depthMask": false
+    })"));
+    check(s.faceCulling.enabled && s.faceCulling.culledFace == GL_FRONT && s.faceCulling.frontFace == GL_CW, "faceCulling fields read");
+    check(s.depthTesting.enabled && s.depthTesting.function == GL_GREATER, "depthTesting fields read");
+    check(s.blending.enabled && s.blending.equation == GL_FUNC_REVERSE_SUBTRACT &&
+          s.blending.sourceFactor == GL_CONSTANT_ALPHA && s.blending.destinationFactor == GL_ONE_MINUS_CONSTANT_ALPHA &&
+          glm::length(s.blending.constantColor - glm::vec4(0.1f, 0.2f, 0.3f, 0.4f)) < 1e-5f, "blending fields read");
+    check(s.colorMask == glm::bvec4(true, false, true, false) && !s.depthMask, "colorMask and depthMask read");
+
+    PipelineState partial;
+    partial.deserialize(json::parse(R"({ "blending": { "enabled": true } })"));
+    check(partial.blending.enabled && partial.blending.sourceFactor == GL_SRC_ALPHA &&
+          partial.blending.destinationFactor == GL_ONE_MINUS_SRC_ALPHA && !partial.depthTesting.enabled,
+          "missing fields keep their defaults");
+
+    // Every enum name the scene file may use, per field.
+    const char* depthFunctions[] = {"GL_NEVER", "GL_LESS", "GL_EQUAL", "GL_LEQUAL", "GL_GREATER", "GL_NOTEQUAL", "GL_GEQUAL", "GL_ALWAYS"};
+    bool allDepth = true;
+    for (const char* f : depthFunctions) {
+        PipelineState p; p.deserialize(json{{"depthTesting", {{"function", f}}}});
+        allDepth = allDepth && p.depthTesting.function == parseGLEnum(json(f), "function", "test");
+    }
+    check(allDepth, "all 8 depth functions are accepted");
+
+    check(throwsWith([] { PipelineState p; p.deserialize(json::parse(R"({ "faceCulling": { "culledFace": "GL_BAK" } })"), "material 'x'"); },
+                     "Unknown value 'GL_BAK' for \"culledFace\" in material 'x'"),
+          "a typo in an enum gives a clear error naming the field and material");
+    check(throwsWith([] { PipelineState p; p.deserialize(json::parse(R"({ "depthMask": "no" })")); }, "must be true or false"),
+          "depthMask must be a boolean");
+    check(throwsWith([] { PipelineState p; p.deserialize(json::parse(R"({ "colorMask": [true, true, true] })")); }, "4 booleans"),
+          "colorMask must be 4 booleans");
+    check(throwsWith([] { PipelineState p; p.deserialize(json::parse(R"({ "blending": { "constantColor": [1, 1] } })")); }, "constantColor"),
+          "constantColor must be 4 numbers");
+}
+
+// ============================================================================ task 78 (GL)
+
+static void testPipelineStateSetup() {
+    std::printf("\n---- task 78: PipelineState::setup() really sets OpenGL ----\n");
+    PipelineState s;
+    s.faceCulling = {true, GL_FRONT, GL_CW};
+    s.depthTesting = {true, GL_GREATER};
+    s.blending.enabled = true;
+    s.blending.equation = GL_MAX;
+    s.blending.sourceFactor = GL_ONE;
+    s.blending.destinationFactor = GL_DST_COLOR;
+    s.blending.constantColor = {0.25f, 0.5f, 0.75f, 1.0f};
+    s.colorMask = {false, true, false, true};
+    s.depthMask = false;
+    s.setup();
+
+    check(glIsEnabled(GL_CULL_FACE) && getInt(GL_CULL_FACE_MODE) == GL_FRONT && getInt(GL_FRONT_FACE) == GL_CW, "face culling applied");
+    check(glIsEnabled(GL_DEPTH_TEST) && getInt(GL_DEPTH_FUNC) == GL_GREATER, "depth test applied");
+    GLfloat constant[4];
+    glGetFloatv(GL_BLEND_COLOR, constant);
+    check(glIsEnabled(GL_BLEND) && getInt(GL_BLEND_EQUATION_RGB) == GL_MAX && getInt(GL_BLEND_SRC_RGB) == GL_ONE &&
+          getInt(GL_BLEND_DST_RGB) == GL_DST_COLOR && std::abs(constant[2] - 0.75f) < 1e-3f, "blending applied");
+    GLboolean mask[4];
+    glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+    check(!mask[0] && mask[1] && !mask[2] && mask[3] && !getBool(GL_DEPTH_WRITEMASK), "color and depth masks applied");
+
+    // The next object with a default state must not inherit anything from the one before.
+    PipelineState().setup();
+    glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+    check(!glIsEnabled(GL_CULL_FACE) && !glIsEnabled(GL_DEPTH_TEST) && !glIsEnabled(GL_BLEND) &&
+          mask[0] && mask[1] && mask[2] && mask[3] && getBool(GL_DEPTH_WRITEMASK) &&
+          getInt(GL_FRONT_FACE) == GL_CCW && getInt(GL_CULL_FACE_MODE) == GL_BACK,
+          "a default state resets everything the previous state changed");
+}
+
+// ============================================================================ materials (tasks 32-35)
+
+static const json SHADERS = json::parse(R"({
+    "tinted":   { "vs": "assets/shaders/tinted.vert",   "fs": "assets/shaders/tinted.frag" },
+    "textured": { "vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag" }
+})");
+
+static void testMaterials() {
+    std::printf("\n---- tasks 32-35: materials ----\n");
+    clearAllAssets();
+    json assets = {
+        {"shaders", SHADERS},
+        {"textures", {{"checker", "assets/textures/checker.png"}}},
+        {"samplers", {{"default", {{"MIN_FILTER", "GL_LINEAR"}}}}},
+        {"materials", json::parse(R"({
+            "red":   { "type": "tinted", "shader": "tinted", "tint": [1, 0, 0, 1] },
+            "glass": { "type": "textured", "shader": "textured", "texture": "checker", "sampler": "default",
+                       "alphaThreshold": 0.5, "transparent": true,
+                       "pipelineState": { "blending": { "enabled": true }, "depthMask": false } }
+        })")}};
+    deserializeAllAssets(assets);
+
+    auto* red = dynamic_cast<TintedMaterial*>(AssetLoader<Material>::get("red"));
+    check(red && !dynamic_cast<TexturedMaterial*>(red) && red->tint == glm::vec4(1, 0, 0, 1) && !red->transparent,
+          "\"tinted\" creates a TintedMaterial with its tint");
+    auto* glass = dynamic_cast<TexturedMaterial*>(AssetLoader<Material>::get("glass"));
+    check(glass && glass->texture == AssetLoader<Texture2D>::get("checker") && glass->sampler == AssetLoader<Sampler>::get("default") &&
+          glass->alphaThreshold == 0.5f && glass->transparent && glass->pipelineState.blending.enabled && !glass->pipelineState.depthMask,
+          "\"textured\" creates a TexturedMaterial with texture, sampler, alphaThreshold, transparent, pipeline state");
+
+    glass->setup();
+    GLint unit0 = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &unit0);
+    check(getInt(GL_CURRENT_PROGRAM) == GLint(glass->shader->getOpenGLName()) &&
+          unit0 == GLint(glass->texture->getOpenGLName()) && glIsEnabled(GL_BLEND),
+          "setup() uses the shader, binds the texture and applies the pipeline state");
+
+    check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "type": "metal", "shader": "tinted" })"), "m"); },
+                     "Unknown material type 'metal' in material 'm'. Known types: textured, tinted"),
+          "an unknown material type lists the known types");
+    check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "type": "tinted", "shader": "nope" })"), "m"); },
+                     "The shader 'nope' was not found"),
+          "a material pointing at a missing shader gives a clear error");
+    check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "shader": "tinted" })"), "m"); }, "Missing field 'type'"),
+          "a material without \"type\" gives a clear error");
+    check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "type": "textured", "shader": "textured" })"), "m"); },
+                     "Missing field 'texture'"),
+          "a textured material without \"texture\" gives a clear error");
+    clearAllAssets();
+}
+
+// ============================================================================ task 79: sorting
+
+static void testSorting(Application& app) {
+    std::printf("\n---- task 79: transparent sorting ----\n");
+    check(depthAlongView({0, 0, -5}, {0, 0, 0}, {0, 0, -1}) == 5.0f, "distance is measured along the view direction");
+    check(std::abs(depthAlongView({3, 0, -5}, {0, 0, 0}, {0, 0, -1}) - 5.0f) < 1e-5f,
+          "an object to the side has the same depth as one straight ahead (no straight-line distance)");
+
+    std::vector<RenderCommand> list(3);
+    list[0].depth = 2; list[1].depth = 9; list[2].depth = 5;
+    sortTransparent(list);
+    check(list[0].depth == 9 && list[1].depth == 5 && list[2].depth == 2, "transparent list sorted far -> near");
+    sortOpaque(list);
+    check(list[0].depth == 2 && list[1].depth == 5 && list[2].depth == 9, "opaque list sorted near -> far");
+
+    // Real scene: the sorting test scene. Groups A and B have the same 3 panes, but B's parent is
+    // turned 180 degrees, so in WORLD space B's order is reversed.
+    World world;
+    ForwardRenderer renderer;
+    json scene = loadJsonFile("assets/scenes/test-transparent-sorting.json");
+    loadScene(scene, world, renderer, app);
+    CameraComponent* camera = renderer.collect(world);
+    check(camera != nullptr, "collect() finds the camera");
+
+    const auto& transparent = renderer.getTransparentCommands();
+    const auto& opaque = renderer.getOpaqueCommands();
+    check(transparent.size() == 6 && opaque.size() == 4, "6 transparent panes (A, B) and 4 opaque (floor + C's panes) are split by material");
+
+    bool farToNear = true;
+    for (size_t i = 1; i < transparent.size(); ++i) farToNear = farToNear && transparent[i - 1].depth >= transparent[i].depth;
+    check(farToNear, "transparent commands come out far -> near");
+    bool nearToFar = true;
+    for (size_t i = 1; i < opaque.size(); ++i) nearToFar = nearToFar && opaque[i - 1].depth <= opaque[i].depth;
+    check(nearToFar, "opaque commands come out near -> far");
+
+    // In B (parent turned 180 degrees) the red pane is now the FARTHEST of its group.
+    Entity* groupB = world.findByName("B parent turned 180 degrees");
+    float redB = 0, blueB = 0;
+    for (Entity* child : world.getChildren(groupB)) {
+        float z = glm::vec3(child->getLocalToWorldMatrix() * glm::vec4(0, 0, 0, 1)).z;
+        if (child->name == "red pane") redB = z;
+        if (child->name == "blue pane") blueB = z;
+    }
+    check(redB < blueB, "the parent's rotation reverses B's panes in world space (red is farthest)");
+    int redIndex = -1, blueIndex = -1;
+    for (size_t i = 0; i < transparent.size(); ++i) {
+        glm::vec3 c = transparent[i].center;
+        if (std::abs(c.z - redB) < 1e-4f && std::abs(c.x) < 1.0f) redIndex = int(i);
+        if (std::abs(c.z - blueB) < 1e-4f && std::abs(c.x) < 1.0f) blueIndex = int(i);
+    }
+    check(redIndex >= 0 && blueIndex >= 0 && redIndex < blueIndex, "so B's red pane is drawn BEFORE B's blue pane (world-space sorting)");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
+// Two full-screen transparent planes that WRITE depth, listed near first (wrong order).
+// Correct (far blue first, then near red):  0.5 * red + 0.5 * (0.5 * blue) = (128, 0, 64)
+// Wrong   (near red first, blue then fails the depth test):                 (128, 0, 0)
+static void testBlendResult(Application& app) {
+    std::printf("\n---- task 79: overlapping transparent planes, pixel check ----\n");
+    json scene = json::parse(R"({
+        "assets": {
+            "meshes": { "plane": { "type": "plane" } },
+            "materials": {
+                "red":  { "type": "tinted", "shader": "tinted", "tint": [1, 0, 0, 0.5], "transparent": true,
+                          "pipelineState": { "depthTesting": { "enabled": true }, "blending": { "enabled": true } } },
+                "blue": { "type": "tinted", "shader": "tinted", "tint": [0, 0, 1, 0.5], "transparent": true,
+                          "pipelineState": { "depthTesting": { "enabled": true }, "blending": { "enabled": true } } }
+            }
+        },
+        "world": [
+            { "name": "camera", "components": [ { "type": "Camera", "cameraType": "orthographic", "orthoHeight": 2 } ] },
+            { "name": "near red",  "position": [0, 0, -2], "rotation": [90, 0, 0], "scale": [10, 1, 10],
+              "components": [ { "type": "Mesh Renderer", "mesh": "plane", "material": "red" } ] },
+            { "name": "far blue",  "position": [0, 0, -4], "rotation": [90, 0, 0], "scale": [10, 1, 10],
+              "components": [ { "type": "Mesh Renderer", "mesh": "plane", "material": "blue" } ] }
+        ],
+        "renderer": { "clearColor": [0, 0, 0, 1] }
+    })");
+    scene["assets"]["shaders"] = SHADERS;
+
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+    Offscreen target({64, 64});
+    renderer.render(world, target.size);
+    glm::ivec4 c = target.center();
+    check(closeColor(c, {128, 0, 64}), "far plane drawn first, near plane blended over it: got " + str(c) + ", want (128, 0, 64)");
+
+    // Task 48: a material that turns off every mask must not stop the next frame's clear.
+    // (Without turning the masks back on, glClear would keep the old picture.)
+    AssetLoader<Material>::get("red")->pipelineState.colorMask = glm::bvec4(false);
+    AssetLoader<Material>::get("red")->pipelineState.depthMask = false;
+    AssetLoader<Material>::get("blue")->pipelineState.colorMask = glm::bvec4(false);
+    renderer.render(world, target.size);   // frame 1: draws nothing visible, leaves the masks off
+    renderer.onSceneLoaded(app, json{{"renderer", {{"clearColor", {0, 1, 0, 1}}}}});   // new clear color: green
+    renderer.render(world, target.size);   // frame 2: must clear to green
+    c = target.center();
+    check(closeColor(c, {0, 255, 0}), "the clear works even after a material turned the color/depth masks off: got " + str(c));
+
+    // Task 47: no camera -> just the clear color, no crash.
+    world.markForRemoval(world.findByName("camera"));
+    world.deleteMarkedEntities();
+    renderer.onSceneLoaded(app, json{{"renderer", {{"clearColor", {0, 0, 1, 1}}}}});
+    renderer.render(world, target.size);
+    c = target.center();
+    check(closeColor(c, {0, 0, 255}), "a scene with no camera is cleared and does not crash: got " + str(c));
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
+// Task 47: resizing changes the aspect ratio of the projection, so nothing stretches.
+static void testAspect() {
+    std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
+    World world;
+    Entity* e = world.add();
+    auto* camera = e->addComponent<CameraComponent>();
+    glm::mat4 wide = camera->getProjectionMatrix({1600, 800});
+    glm::mat4 square = camera->getProjectionMatrix({800, 800});
+    check(std::abs(square[0][0] / wide[0][0] - 2.0f) < 1e-4f && std::abs(square[1][1] - wide[1][1]) < 1e-6f,
+          "a window twice as wide shows twice as much horizontally, the same vertically");
+    camera->cameraType = CameraType::Orthographic;
+    wide = camera->getProjectionMatrix({1600, 800});
+    square = camera->getProjectionMatrix({800, 800});
+    check(std::abs(square[0][0] / wide[0][0] - 2.0f) < 1e-4f, "same for the orthographic camera");
+    check(camera->getProjectionMatrix({0, 0}) == camera->getProjectionMatrix({1, 1}), "a minimized (0 x 0) window does not divide by zero");
+}
+
+// ============================================================================
+
+int main(int argc, char** argv) {
+    (void)argc; (void)argv;
+    goToExecutableFolder();   // assets/ is next to the exe
+
+    if (!glfwInit()) { std::printf("[FAIL] could not start GLFW\n"); return 1; }
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);   // hidden: we only need the OpenGL context
+    GLFWwindow* window = glfwCreateWindow(64, 64, "renderer test", nullptr, nullptr);
+    if (!window) { std::printf("[FAIL] could not create an OpenGL 3.3 context\n"); glfwTerminate(); return 1; }
+    glfwMakeContextCurrent(window);
+    gladLoadGL(glfwGetProcAddress);
+
+    registerAllComponents();
+    Application app{AppConfig{}};   // never run(): the renderer only needs it as a parameter
+
+    try {
+        testPipelineStateJson();
+        testPipelineStateSetup();
+        testMaterials();
+        testSorting(app);
+        testBlendResult(app);
+        testAspect();
+    } catch (const std::exception& e) {
+        std::printf("[FAIL] unexpected error: %s\n", e.what());
+        ++failures;
+    }
+
+    clearAllAssets();   // before the context is destroyed
+    glfwDestroyWindow(window);
+    glfwTerminate();
+
+    std::printf("\n%s (%d failed)\n", failures == 0 ? "ALL RENDERER TESTS PASSED" : "SOME RENDERER TESTS FAILED", failures);
+    return failures == 0 ? 0 : 1;
+}
