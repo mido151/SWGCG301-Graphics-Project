@@ -361,3 +361,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Game data: "*.obj" above is for compiler object files, but our 3D models are .obj too.
+# Keep every .obj model inside assets/ (Nour).
+!assets/**/*.obj
+# CMake build folder (Nour)
+build/

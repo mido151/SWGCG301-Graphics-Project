@@ -1,0 +1,7 @@
+{
+    "scene": "assets/scenes/crystal-collector.json",
+    "title": "Crystal Collector",
+    "width": 1280,
+    "height": 720,
+    "glDebug": true
+}

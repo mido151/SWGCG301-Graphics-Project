@@ -3,6 +3,7 @@ project(SWGCG301-Graphics-Project VERSION 0.1.0) # Define a name & a version for
 
 # Tell cmake that we want to use C++ 20
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)        # Don't build Documentation
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)       # Don't build Tests
@@ -13,23 +14,87 @@ set(GLFW_USE_HYBRID_HPG ON CACHE BOOL "" FORCE)     # Add variables to use High 
 # By doing so, the "glfw" library target will be defined, and we will be able to link it to our executable.
 add_subdirectory(vendor/glfw EXCLUDE_FROM_ALL)
 
-# This creates a new exectuble called "lab1" (e.g., on windows, it will be called "lab1.exe")
-# The executable is created by compiling the following c/c++ files and linking so libraries (which we will define later)
-add_executable(SWGCG301-Graphics-Project main.cpp vendor/glad/src/gl.c "Shapes/shapes.h" "Shapes/shapes.cpp" "Shapes/TriangleShape.h" "Shapes/TriangleShape.cpp" "Shapes/StarShape.h" "Shapes/StarShape.cpp" "Shapes/HexagonShape.cpp" "Shapes/HexagonShape.h"  "Shapes/HeartShape.h" "Shapes/HeartShape.cpp" "Shapes/SmilyFace.h" "Shapes/SmilyFace.cpp")
-# This tells the compiler where to find the header files for GLFW and glad.
-target_include_directories(SWGCG301-Graphics-Project PRIVATE 
-   vendor/glfw/include
-   vendor/glad/include
+# ---- Phase 1 program (five 2D shapes), kept as its own target: phase1_shapes ----
+set(PHASE1_SOURCES
+    phase1/main.cpp
+    phase1/ShaderLoader.cpp
+    phase1/Shapes/shapes.cpp
+    phase1/Shapes/TriangleShape.cpp
+    phase1/Shapes/HexagonShape.cpp
+    phase1/Shapes/StarShape.cpp
+    phase1/Shapes/HeartShape.cpp
+    phase1/Shapes/SmileyFace.cpp
+    vendor/glad/src/gl.c
 )
-# This tells the linker to link the GLFW library to our executable.
-target_link_libraries(SWGCG301-Graphics-Project PRIVATE glfw)
-# Compilers on windows don't like the fopen function, so we disable the c-runtime security warnings
-# This is like adding #define _CRT_SECURE_NO_WARNINGS at the start of each file
-target_compile_definitions(SWGCG301-Graphics-Project PRIVATE _CRT_SECURE_NO_WARNINGS)
-
-# Run the executable from the project root so shader paths work.
-add_custom_command(TARGET SWGCG301-Graphics-Project POST_BUILD
+add_executable(phase1_shapes ${PHASE1_SOURCES})
+target_include_directories(phase1_shapes PRIVATE vendor/glfw/include vendor/glad/include)
+target_link_libraries(phase1_shapes PRIVATE glfw)
+target_compile_definitions(phase1_shapes PRIVATE _CRT_SECURE_NO_WARNINGS)
+# Phase 1 loads "./shaders/main.vert", so copy its shaders next to its exe.
+add_custom_command(TARGET phase1_shapes POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_SOURCE_DIR}/shaders"
-    "$<TARGET_FILE_DIR:SWGCG301-Graphics-Project>/shaders"
+    "${CMAKE_SOURCE_DIR}/phase1/shaders"
+    "$<TARGET_FILE_DIR:phase1_shapes>/shaders"
 )
+
+# Phase 2 - engine library (Nour): shaders, textures, samplers, meshes, asset loader, sky, config.
+add_library(engine STATIC
+    vendor/glad/src/gl.c
+    vendor/stb/stb_image.cpp                    # Hesham's: compiles stb_image once
+    vendor/tinyobjloader/tiny_obj_loader.cpp    # Hesham's: compiles tinyobjloader once
+    engine/common/errors.cpp
+    engine/diagnostics/gl-debug.cpp
+    engine/app/app-config.cpp
+    engine/shader/shader.cpp
+    engine/texture/texture-utils.cpp
+    engine/texture/sampler.cpp
+    engine/mesh/mesh-utils.cpp
+    engine/sky/sky.cpp
+    engine/asset-loader.cpp
+    Rendering/Framebuffer.cpp                   # Hesham's: post-processing framebuffer
+    Rendering/FullscreenTriangle.cpp            # Hesham's: fullscreen triangle for post-processing
+    engine/ecs/transform.cpp                    # Mohamed: ECS core (tasks 14-19)
+    engine/ecs/entity.cpp
+    engine/ecs/world.cpp
+    engine/ecs/component-factory.cpp
+    engine/app/application.cpp                  # Mohamed: application, game loop, scene loading (tasks 63-65)
+    engine/app/input.cpp
+)
+# PUBLIC: anything that links to "engine" also gets these include folders and glfw.
+target_include_directories(engine PUBLIC
+    vendor/glfw/include
+    vendor/glad/include
+    vendor/glm          # GLM (math)
+    vendor/json         # nlohmann/json (scene files)
+    vendor/stb          # stb_image (textures)
+    vendor/tinyobjloader  # tinyobjloader (OBJ models)
+)
+target_link_libraries(engine PUBLIC glfw)
+target_compile_definitions(engine PUBLIC _CRT_SECURE_NO_WARNINGS)
+
+# Nour's standalone test of the assets + sky (works before the ECS/renderer are merged).
+add_executable(nour_demo demos/nour-assets-demo.cpp)
+target_link_libraries(nour_demo PRIVATE engine)
+
+# Task 97 - copy assets/ and config/ next to the exe after every build. Together with
+# our::goToExecutableFolder() this makes the exe work from any working directory.
+# To use it for another exe, call: copy_game_data(<target name>)
+function(copy_game_data TARGET_NAME)
+    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:${TARGET_NAME}>/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/config" "$<TARGET_FILE_DIR:${TARGET_NAME}>/config"
+        COMMENT "Copying assets/ and config/ next to ${TARGET_NAME}"
+    )
+endfunction()
+copy_game_data(nour_demo)
+
+# ---- The game (Mohamed): main.cpp + the engine library ----
+add_executable(SWGCG301-Graphics-Project main.cpp)
+target_link_libraries(SWGCG301-Graphics-Project PRIVATE engine)
+copy_game_data(SWGCG301-Graphics-Project)
+# Make the game the default project when Visual Studio opens the generated solution.
+set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT SWGCG301-Graphics-Project)
+
+# Mohamed's ECS tests (no window needed): build and run ecs_test after changing engine/ecs/.
+add_executable(ecs_test tests/ecs-test.cpp)
+target_link_libraries(ecs_test PRIVATE engine)

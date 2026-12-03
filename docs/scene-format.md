@@ -1,0 +1,178 @@
+# Scene file format (task 66)
+
+A scene is one JSON file in `assets/scenes/`. It describes **everything** in the scene, so we can change the scene without recompiling.
+
+Which scene is loaded:
+1. The command line: `SWGCG301-Graphics-Project.exe assets/scenes/other.json`
+2. Otherwise `config/app.json` → `"scene"`
+3. Otherwise `assets/scenes/crystal-collector.json`
+
+All paths in the file are relative to the folder of the exe. CMake copies `assets/` next to the exe after every build.
+
+The file has three top-level sections:
+
+```json
+{
+    "assets":   { ... },   // what to load: shaders, textures, samplers, meshes, materials
+    "world":    [ ... ],   // the entities, their components and the scene graph
+    "renderer": { ... }    // sky and post-processing settings
+}
+```
+
+The application loads them in this order:
+1. `assets`
+2. `world`, because components point at assets by name
+3. `renderer`, which systems read when the scene loads
+
+Only `assets` is required.
+
+Status legend:
+- **Done:** the code exists and is in master.
+- **Planned:** the field names are agreed here, so please use exactly these names when you write the code.
+
+---
+
+## 1. `assets`
+
+Every asset has a **name**, and everything else refers to it by that name.
+
+```json
+"assets": {
+    "shaders": {
+        "textured": { "vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag" }
+    },
+    "textures": {
+        "crystal": "assets/textures/crystal.png"
+    },
+    "samplers": {
+        "default": {
+            "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR",
+            "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_REPEAT", "MAX_ANISOTROPY": 16
+        }
+    },
+    "meshes": {
+        "crystal": "assets/models/crystal.obj",
+        "ground":  { "type": "plane", "uvScale": 12 }
+    },
+    "materials": { ... }
+}
+```
+
+| Section | Owner | Status |
+|---|---|---|
+| `shaders`, `textures`, `samplers`, `meshes` | Nour | **Done** |
+| `materials` | Rahma (tasks 29 to 35) | Planned (see below) |
+
+### Materials (planned, Rahma)
+
+```json
+"materials": {
+    "ground": {
+        "type": "textured",                 // "tinted" or "textured"
+        "shader": "textured",               // name from "shaders"
+        "tint": [1, 1, 1, 1],
+        "texture": "ground",                // textured only: name from "textures"
+        "sampler": "default",               // textured only: name from "samplers"
+        "alphaThreshold": 0.0,              // textured only: discard pixels with alpha below this
+        "transparent": false,               // true = drawn after the sky, far to near
+        "pipelineState": {
+            "faceCulling":  { "enabled": true, "culledFace": "GL_BACK", "frontFace": "GL_CCW" },
+            "depthTesting": { "enabled": true, "function": "GL_LEQUAL" },
+            "blending": {
+                "enabled": false,
+                "equation": "GL_FUNC_ADD",
+                "sourceFactor": "GL_SRC_ALPHA",
+                "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA",
+                "constantColor": [0, 0, 0, 0]
+            },
+            "colorMask": [true, true, true, true],
+            "depthMask": true
+        }
+    }
+}
+```
+
+Every field inside `pipelineState` is optional. A missing field keeps the OpenGL default.
+
+---
+
+## 2. `world`: entities and the scene graph (Mohamed, **Done**)
+
+`world` is an **array of entities**. Each entity has these fields, and all of them are optional:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | `""` | Used by `World::findByName` and in error messages |
+| `position` | `[x, y, z]` | `[0, 0, 0]` | Relative to the parent |
+| `rotation` | `[x, y, z]` | `[0, 0, 0]` | **Degrees** (pitch, yaw, roll), relative to the parent |
+| `scale` | `[x, y, z]` | `[1, 1, 1]` | Relative to the parent |
+| `components` | array | `[]` | Each item is `{ "type": "<registered name>", ...fields }` |
+| `children` | array | `[]` | Entities nested here get this entity as their **parent** |
+
+The entity's world matrix is `parentWorld * T * R * S`. So when the parent moves, turns or scales, all of its children follow.
+
+```json
+"world": [
+    {
+        "name": "camera",
+        "position": [0, 2, 8],
+        "components": [
+            { "type": "Camera", "cameraType": "perspective", "fovY": 60, "near": 0.1, "far": 100 },
+            { "type": "Free Camera Controller", "speed": 5, "rotationSensitivity": 0.01 }
+        ]
+    },
+    {
+        "name": "island",
+        "scale": [40, 1, 40],
+        "components": [ { "type": "Mesh Renderer", "mesh": "ground", "material": "ground" } ],
+        "children": [
+            {
+                "name": "crystal 1",
+                "position": [0.1, 0, 0],
+                "components": [ { "type": "Mesh Renderer", "mesh": "crystal", "material": "crystal" } ]
+            }
+        ]
+    }
+]
+```
+
+### Component types
+
+A component type can only be used in a scene after it is registered with **one line** in `registerAllComponents()` in `engine/ecs/component-factory.cpp`. Using an unknown type stops loading with an error that lists the known types.
+
+| `"type"` | Fields | Owner | Status |
+|---|---|---|---|
+| `Camera` | `cameraType` (`"perspective"` or `"orthographic"`), `fovY` (degrees), `orthoHeight`, `near`, `far` | Hesham (task 37) | Planned |
+| `Mesh Renderer` | `mesh` (name), `material` (name) | Hesham (task 36) | Planned |
+| `Free Camera Controller` | `rotationSensitivity`, `speed`, `speedupFactor`, `fovSensitivity` | Hesham (task 39) | Planned |
+| `Movement` | `linearVelocity` `[x, y, z]` per second, `angularVelocity` `[x, y, z]` degrees per second | Hesham (task 40) | Planned |
+
+---
+
+## 3. `renderer` (planned, task 69)
+
+Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoaded`), so each system reads its own part.
+
+```json
+"renderer": {
+    "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] },
+    "postprocess": {
+        "fs": "assets/shaders/postprocess/vignette.frag",
+        "uniforms": { "uVignetteStrength": 0.6, "uVignetteRadius": 0.45, "uVignetteSoftness": 0.35 }
+    }
+}
+```
+
+| Key | Owner | Status |
+|---|---|---|
+| `sky` | Nour (the SkyRenderer reads it) | **Done**: `SkyRenderer(json)` |
+| `postprocess` | Hesham (tasks 56 and 57) + Mohamed (task 69) | Planned. Leaving it out means no post-processing. |
+
+---
+
+## Errors
+
+A mistake in the scene file stops loading with a message that says **what** is wrong and **where**. The program then exits cleanly, with no crash. Examples:
+- `Unknown component type 'Camra'. Known types: Camera, Mesh Renderer`
+- `"position" must be an array of 3 numbers, like [0, 1, 0]`
+- `Missing field 'type' in a component of entity 'crystal 1'`

@@ -1,0 +1,41 @@
+{
+    "assets": {
+        "shaders": {
+            "textured": { "vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag" }
+        },
+        "textures": {
+            "crystal":   "assets/textures/crystal.png",
+            "ground":    "assets/textures/ground.png",
+            "night_sky": "assets/textures/night_sky.png"
+        },
+        "samplers": {
+            "default": {
+                "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_REPEAT", "MAX_ANISOTROPY": 16
+            },
+            "sky": {
+                "MIN_FILTER": "GL_LINEAR", "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_CLAMP_TO_EDGE"
+            }
+        },
+        "meshes": {
+            "crystal": "assets/models/crystal.obj",
+            "ground":  { "type": "plane", "uvScale": 12 }
+        }
+    },
+    "world": [
+        { "name": "camera", "position": [0, 2.2, 7] },
+        { "name": "island", "scale": [40, 1, 40] },
+        { "name": "crystals",
+          "children": [
+              { "name": "crystal 1", "position": [3.5, 0.15, 0],    "scale": [0.9, 0.9, 0.9] },
+              { "name": "crystal 2", "position": [-3.5, 0.15, 0],   "scale": [0.9, 0.9, 0.9] },
+              { "name": "crystal 3", "position": [0, 0.15, 3.5],    "scale": [0.9, 0.9, 0.9] },
+              { "name": "crystal 4", "position": [0, 0.15, -3.5],   "scale": [0.9, 0.9, 0.9] },
+              { "name": "big crystal", "scale": [1.6, 2.4, 1.6], "rotation": [0, 30, 0] }
+          ] }
+    ],
+    "renderer": {
+        "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] }
+    }
+}
