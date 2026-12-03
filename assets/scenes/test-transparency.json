@@ -1,0 +1,104 @@
+{
+    "_comment": "Task 74 (Rahma): transparency test scene. Glass panes, a see-through sphere and leaf cut-outs in front of opaque objects and the sky. Expected: every pane shows what is behind it (other panes, the cubes, the sky), the leaves have sharp holes, and nothing flickers when you look around.",
+    "assets": {
+        "shaders": {
+            "tinted":   { "vs": "assets/shaders/tinted.vert",   "fs": "assets/shaders/tinted.frag" },
+            "textured": { "vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag" }
+        },
+        "textures": {
+            "checker":   "assets/textures/checker.png",
+            "glass":     "assets/textures/glass.png",
+            "leaves":    "assets/textures/leaves.png",
+            "crystal":   "assets/textures/crystal.png",
+            "night_sky": "assets/textures/night_sky.png"
+        },
+        "samplers": {
+            "default": { "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_REPEAT", "MAX_ANISOTROPY": 16 },
+            "sky":     { "MIN_FILTER": "GL_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_CLAMP_TO_EDGE" }
+        },
+        "meshes": {
+            "cube":    "assets/models/cube.obj",
+            "crystal": "assets/models/crystal.obj",
+            "ground":  { "type": "plane", "uvScale": 6 },
+            "pane":    { "type": "plane" },
+            "sphere":  { "type": "sphere", "segments": 32, "rings": 16 }
+        },
+        "materials": {
+            "ground": {
+                "type": "textured", "shader": "textured", "texture": "checker", "sampler": "default",
+                "pipelineState": { "faceCulling": { "enabled": true }, "depthTesting": { "enabled": true } }
+            },
+            "crystal": {
+                "type": "textured", "shader": "textured", "texture": "crystal", "sampler": "default",
+                "pipelineState": { "faceCulling": { "enabled": true }, "depthTesting": { "enabled": true } }
+            },
+            "orange": {
+                "type": "tinted", "shader": "tinted", "tint": [0.95, 0.55, 0.15, 1],
+                "pipelineState": { "faceCulling": { "enabled": true }, "depthTesting": { "enabled": true } }
+            },
+            "leaves": {
+                "_comment": "Alpha TESTING, not blending: see-through pixels are discarded, so this stays in the opaque pass and needs no sorting.",
+                "type": "textured", "shader": "textured", "texture": "leaves", "sampler": "default", "alphaThreshold": 0.5,
+                "pipelineState": { "depthTesting": { "enabled": true } }
+            },
+            "glass": {
+                "type": "textured", "shader": "textured", "texture": "glass", "sampler": "default", "transparent": true,
+                "pipelineState": {
+                    "depthTesting": { "enabled": true },
+                    "blending": { "enabled": true, "sourceFactor": "GL_SRC_ALPHA", "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA" },
+                    "depthMask": false
+                }
+            },
+            "red glass": {
+                "type": "textured", "shader": "textured", "texture": "glass", "sampler": "default", "transparent": true,
+                "tint": [1, 0.35, 0.35, 1],
+                "pipelineState": {
+                    "depthTesting": { "enabled": true },
+                    "blending": { "enabled": true, "sourceFactor": "GL_SRC_ALPHA", "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA" },
+                    "depthMask": false
+                }
+            },
+            "bubble": {
+                "type": "tinted", "shader": "tinted", "tint": [0.3, 1, 0.6, 0.35], "transparent": true,
+                "pipelineState": {
+                    "faceCulling": { "enabled": true },
+                    "depthTesting": { "enabled": true },
+                    "blending": { "enabled": true, "sourceFactor": "GL_SRC_ALPHA", "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA" },
+                    "depthMask": false
+                }
+            }
+        }
+    },
+    "world": [
+        { "name": "camera", "position": [0, 2.5, 7.5], "rotation": [-15, 0, 0],
+          "components": [ { "type": "Camera", "cameraType": "perspective", "fovY": 60, "near": 0.1, "far": 100 } ] },
+
+        { "name": "ground", "scale": [20, 1, 20],
+          "components": [ { "type": "Mesh Renderer", "mesh": "ground", "material": "ground" } ] },
+
+        { "name": "back cube",  "position": [-1.5, 0.75, -3], "scale": [1.5, 1.5, 1.5], "rotation": [0, 25, 0],
+          "components": [ { "type": "Mesh Renderer", "mesh": "cube", "material": "orange" } ] },
+        { "name": "crystal",    "position": [1.6, 0, -2.5], "scale": [0.9, 1.4, 0.9],
+          "components": [ { "type": "Mesh Renderer", "mesh": "crystal", "material": "crystal" } ] },
+
+        { "name": "leaf screen", "position": [3.2, 1.2, -0.5], "rotation": [90, -30, 0], "scale": [2, 1, 2],
+          "components": [ { "type": "Mesh Renderer", "mesh": "pane", "material": "leaves" } ] },
+
+        { "name": "glass row",
+          "children": [
+              { "name": "glass near",   "position": [-0.6, 1.1, 2.0], "rotation": [90, 0, 0], "scale": [1.8, 1, 1.8],
+                "components": [ { "type": "Mesh Renderer", "mesh": "pane", "material": "glass" } ] },
+              { "name": "glass middle", "position": [0.2, 1.3, 0.5],  "rotation": [90, 0, 0], "scale": [1.8, 1, 1.8],
+                "components": [ { "type": "Mesh Renderer", "mesh": "pane", "material": "red glass" } ] },
+              { "name": "glass far",    "position": [1.0, 1.5, -1.0], "rotation": [90, 0, 0], "scale": [1.8, 1, 1.8],
+                "components": [ { "type": "Mesh Renderer", "mesh": "pane", "material": "glass" } ] }
+          ] },
+
+        { "name": "bubble", "position": [-2.6, 1.0, 0.8], "scale": [0.9, 0.9, 0.9],
+          "components": [ { "type": "Mesh Renderer", "mesh": "sphere", "material": "bubble" } ] }
+    ],
+    "renderer": {
+        "clearColor": [0.05, 0.07, 0.15, 1],
+        "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] }
+    }
+}

@@ -1,0 +1,501 @@
+{
+    "_comment": "Task 78 (Rahma): every pipeline state option on its own cube. Top row left to right = tests 1-6, bottom row = tests 7-12. Each entity's \"_expected\" says what you should see. Cube faces: front red, back cyan, right green, left magenta, top blue, bottom yellow. Full checklist: docs/renderer-tests.md",
+    "assets": {
+        "shaders": {
+            "tinted": {
+                "vs": "assets/shaders/tinted.vert",
+                "fs": "assets/shaders/tinted.frag"
+            },
+            "textured": {
+                "vs": "assets/shaders/textured.vert",
+                "fs": "assets/shaders/textured.frag"
+            }
+        },
+        "textures": {
+            "checker": "assets/textures/checker.png"
+        },
+        "samplers": {
+            "default": {
+                "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR",
+                "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT",
+                "WRAP_T": "GL_REPEAT"
+            }
+        },
+        "meshes": {
+            "cube": "assets/models/cube.obj",
+            "plane": {
+                "type": "plane",
+                "uvScale": 6
+            }
+        },
+        "materials": {
+            "wall": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [0.8, 0.8, 0.8, 1],
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    }
+                }
+            },
+            "blocker": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true,
+                        "culledFace": "GL_BACK",
+                        "frontFace": "GL_CCW"
+                    },
+                    "depthTesting": {
+                        "enabled": true,
+                        "function": "GL_LEQUAL"
+                    }
+                }
+            },
+            "cull back": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true,
+                        "culledFace": "GL_BACK",
+                        "frontFace": "GL_CCW"
+                    },
+                    "depthTesting": {
+                        "enabled": true,
+                        "function": "GL_LEQUAL"
+                    }
+                }
+            },
+            "cull front": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true,
+                        "culledFace": "GL_FRONT"
+                    },
+                    "depthTesting": {
+                        "enabled": true
+                    }
+                }
+            },
+            "front face cw": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true,
+                        "culledFace": "GL_BACK",
+                        "frontFace": "GL_CW"
+                    },
+                    "depthTesting": {
+                        "enabled": true
+                    }
+                }
+            },
+            "cull both": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true,
+                        "culledFace": "GL_FRONT_AND_BACK"
+                    },
+                    "depthTesting": {
+                        "enabled": true
+                    }
+                }
+            },
+            "no cull depth always": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": false
+                    },
+                    "depthTesting": {
+                        "enabled": true,
+                        "function": "GL_ALWAYS"
+                    }
+                }
+            },
+            "depth mask off": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true
+                    },
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "depthMask": false
+                }
+            },
+            "depth greater": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true
+                    },
+                    "depthTesting": {
+                        "enabled": true,
+                        "function": "GL_GREATER"
+                    }
+                }
+            },
+            "color mask red": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true,
+                        "culledFace": "GL_BACK",
+                        "frontFace": "GL_CCW"
+                    },
+                    "depthTesting": {
+                        "enabled": true,
+                        "function": "GL_LEQUAL"
+                    },
+                    "colorMask": [true, false, false, true]
+                }
+            },
+            "additive": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [0.6, 0.6, 0.6, 1],
+                "transparent": true,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "faceCulling": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "equation": "GL_FUNC_ADD",
+                        "sourceFactor": "GL_ONE",
+                        "destinationFactor": "GL_ONE"
+                    },
+                    "depthMask": false
+                }
+            },
+            "constant alpha": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1, 1, 1, 1],
+                "transparent": true,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "faceCulling": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "equation": "GL_FUNC_ADD",
+                        "sourceFactor": "GL_CONSTANT_ALPHA",
+                        "destinationFactor": "GL_ONE_MINUS_CONSTANT_ALPHA",
+                        "constantColor": [0, 0, 0, 0.3]
+                    },
+                    "depthMask": false
+                }
+            },
+            "reverse subtract": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [0.5, 0.5, 0.5, 1],
+                "transparent": true,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "faceCulling": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "equation": "GL_FUNC_REVERSE_SUBTRACT",
+                        "sourceFactor": "GL_ONE",
+                        "destinationFactor": "GL_ONE"
+                    },
+                    "depthMask": false
+                }
+            },
+            "max": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [0.5, 0.5, 0.5, 1],
+                "transparent": true,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "faceCulling": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "equation": "GL_MAX",
+                        "sourceFactor": "GL_ONE",
+                        "destinationFactor": "GL_ONE"
+                    },
+                    "depthMask": false
+                }
+            }
+        }
+    },
+    "world": [
+        {
+            "name": "camera",
+            "position": [0, 2.1, 12],
+            "components": [
+                {
+                    "type": "Camera",
+                    "cameraType": "perspective",
+                    "fovY": 45,
+                    "near": 0.1,
+                    "far": 100
+                }
+            ]
+        },
+        {
+            "name": "wall",
+            "position": [0, 2.15, -1.5],
+            "rotation": [90, 0, 0],
+            "scale": [16, 1, 6],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "plane",
+                    "material": "wall"
+                }
+            ]
+        },
+        {
+            "name": "1 cull back",
+            "_expected": "Normal solid cube: you see the red front, green right and blue top faces.",
+            "position": [-5.5, 3.4, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "cull back"
+                }
+            ]
+        },
+        {
+            "name": "2 cull front",
+            "_expected": "You see INSIDE the cube: the cyan back, magenta left and yellow bottom faces (the near faces are removed).",
+            "position": [-3.3, 3.4, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "cull front"
+                }
+            ]
+        },
+        {
+            "name": "3 front face CW",
+            "_expected": "Same picture as test 2: our models are counter-clockwise, so calling CW the front flips which faces are culled.",
+            "position": [-1.1, 3.4, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "front face cw"
+                }
+            ]
+        },
+        {
+            "name": "4 cull both",
+            "_expected": "Nothing is drawn: every triangle is culled. Only the wall is visible there.",
+            "position": [1.1, 3.4, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "cull both"
+                }
+            ]
+        },
+        {
+            "name": "5 no cull, depth GL_ALWAYS",
+            "_expected": "Broken-looking cube: every face passes the depth test, so faces are drawn in file order and the hidden back faces (cyan, magenta, yellow) cover parts of the front ones. (Turning depth testing OFF instead also stops depth WRITES, so the wall drawn after it would hide the cube completely.)",
+            "position": [3.3, 3.4, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "no cull depth always"
+                }
+            ]
+        },
+        {
+            "name": "6 depth mask off",
+            "_expected": "The cube is MISSING where it overlaps the wall: it does not write depth, and the wall (farther, so drawn after it) paints over it.",
+            "position": [5.5, 3.4, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "depth mask off"
+                }
+            ]
+        },
+        {
+            "name": "7 depth GL_GREATER",
+            "_expected": "Only visible INSIDE the outline of the small white blocker in front of it: it passes only where something nearer was already drawn.",
+            "position": [-5.5, 0.9, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "depth greater"
+                }
+            ]
+        },
+        {
+            "name": "7 blocker (in front of test 7)",
+            "position": [-5.15, 1.2, 1.5],
+            "scale": [0.6, 0.6, 0.6],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "blocker"
+                }
+            ]
+        },
+        {
+            "name": "8 color mask red",
+            "_expected": "Only the red channel is written: the cube looks red/dark red over the dark clear color, with no green or blue in it.",
+            "position": [-3.3, 0.9, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "color mask red"
+                }
+            ]
+        },
+        {
+            "name": "9 additive",
+            "_expected": "Additive (ONE, ONE): brighter than the wall behind it, like light. Never darker.",
+            "position": [-1.1, 0.9, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "additive"
+                }
+            ]
+        },
+        {
+            "name": "10 constant alpha",
+            "_expected": "30% cube, 70% wall, even though the texture alpha is 1: the blend uses constantColor's alpha (0.3).",
+            "position": [1.1, 0.9, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "constant alpha"
+                }
+            ]
+        },
+        {
+            "name": "11 reverse subtract",
+            "_expected": "Wall minus cube: darker than the wall behind it (the opposite of test 9).",
+            "position": [3.3, 0.9, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "reverse subtract"
+                }
+            ]
+        },
+        {
+            "name": "12 blend GL_MAX",
+            "_expected": "Per channel max(cube, wall): the dark wall squares become the cube's color, the white ones stay white.",
+            "position": [5.5, 0.9, 0],
+            "rotation": [25, 35, 0],
+            "scale": [1.3, 1.3, 1.3],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "cube",
+                    "material": "max"
+                }
+            ]
+        }
+    ],
+    "renderer": {
+        "clearColor": [0.05, 0.07, 0.15, 1]
+    }
+}

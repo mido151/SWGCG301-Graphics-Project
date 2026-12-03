@@ -1,0 +1,322 @@
+{
+    "_comment": "Task 79 (Rahma): transparent sorting with overlapping panes. Each group has 3 half-transparent panes (red near, green middle, blue far) listed NEAR FIRST in this file, i.e. in the wrong drawing order. They write depth (depthMask true), so a wrong order is easy to see. A and B must look right, C shows the wrong result for comparison. Walk around with the free camera (when added): A and B must stay right from every side.",
+    "assets": {
+        "shaders": {
+            "tinted": {
+                "vs": "assets/shaders/tinted.vert",
+                "fs": "assets/shaders/tinted.frag"
+            },
+            "textured": {
+                "vs": "assets/shaders/textured.vert",
+                "fs": "assets/shaders/textured.frag"
+            }
+        },
+        "textures": {
+            "checker": "assets/textures/checker.png"
+        },
+        "samplers": {
+            "default": {
+                "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR",
+                "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT",
+                "WRAP_T": "GL_REPEAT"
+            }
+        },
+        "meshes": {
+            "pane": {
+                "type": "plane"
+            },
+            "floor": {
+                "type": "plane",
+                "uvScale": 8
+            }
+        },
+        "materials": {
+            "floor": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "pipelineState": {
+                    "faceCulling": {
+                        "enabled": true
+                    },
+                    "depthTesting": {
+                        "enabled": true
+                    }
+                }
+            },
+            "red": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [1, 0.15, 0.15, 0.55],
+                "transparent": true,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "sourceFactor": "GL_SRC_ALPHA",
+                        "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA"
+                    },
+                    "depthMask": true
+                }
+            },
+            "red (not sorted)": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [1, 0.15, 0.15, 0.55],
+                "transparent": false,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "sourceFactor": "GL_SRC_ALPHA",
+                        "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA"
+                    },
+                    "depthMask": true
+                }
+            },
+            "green": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [0.15, 1, 0.25, 0.55],
+                "transparent": true,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "sourceFactor": "GL_SRC_ALPHA",
+                        "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA"
+                    },
+                    "depthMask": true
+                }
+            },
+            "green (not sorted)": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [0.15, 1, 0.25, 0.55],
+                "transparent": false,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "sourceFactor": "GL_SRC_ALPHA",
+                        "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA"
+                    },
+                    "depthMask": true
+                }
+            },
+            "blue": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [0.2, 0.45, 1, 0.55],
+                "transparent": true,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "sourceFactor": "GL_SRC_ALPHA",
+                        "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA"
+                    },
+                    "depthMask": true
+                }
+            },
+            "blue (not sorted)": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [0.2, 0.45, 1, 0.55],
+                "transparent": false,
+                "pipelineState": {
+                    "depthTesting": {
+                        "enabled": true
+                    },
+                    "blending": {
+                        "enabled": true,
+                        "sourceFactor": "GL_SRC_ALPHA",
+                        "destinationFactor": "GL_ONE_MINUS_SRC_ALPHA"
+                    },
+                    "depthMask": true
+                }
+            }
+        }
+    },
+    "world": [
+        {
+            "name": "camera",
+            "position": [0, 2.6, 8.5],
+            "rotation": [-12, 0, 0],
+            "components": [
+                {
+                    "type": "Camera",
+                    "cameraType": "perspective",
+                    "fovY": 55,
+                    "near": 0.1,
+                    "far": 100
+                }
+            ]
+        },
+        {
+            "name": "floor",
+            "scale": [20, 1, 20],
+            "components": [
+                {
+                    "type": "Mesh Renderer",
+                    "mesh": "floor",
+                    "material": "floor"
+                }
+            ]
+        },
+        {
+            "name": "A sorted (correct)",
+            "_expected": "All three colors visible: blue seen through green seen through red. Where they overlap the colors mix.",
+            "position": [-3.2, 0, 0],
+            "children": [
+                {
+                    "name": "red pane",
+                    "position": [-0.5, 1.2, 1.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "red"
+                        }
+                    ]
+                },
+                {
+                    "name": "green pane",
+                    "position": [0.0, 1.2, 0.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "green"
+                        }
+                    ]
+                },
+                {
+                    "name": "blue pane",
+                    "position": [0.5, 1.2, -1.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "blue"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "B parent turned 180 degrees",
+            "_expected": "Same correct look. The parent's rotation puts the panes in the opposite world order (blue nearest), which proves the sort uses WORLD positions, not local ones or file order.",
+            "position": [0, 0, 0],
+            "rotation": [0, 180, 0],
+            "children": [
+                {
+                    "name": "red pane",
+                    "position": [-0.5, 1.2, 1.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "red"
+                        }
+                    ]
+                },
+                {
+                    "name": "green pane",
+                    "position": [0.0, 1.2, 0.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "green"
+                        }
+                    ]
+                },
+                {
+                    "name": "blue pane",
+                    "position": [0.5, 1.2, -1.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "blue"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "C NOT sorted (wrong on purpose)",
+            "_expected": "Same panes with \"transparent\": false, so they are drawn in the opaque pass near to far. Red is drawn first and writes depth, so the green and blue panes behind it are cut away where they overlap. This is the bug that sorting fixes.",
+            "position": [3.2, 0, 0],
+            "children": [
+                {
+                    "name": "red pane",
+                    "position": [-0.5, 1.2, 1.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "red (not sorted)"
+                        }
+                    ]
+                },
+                {
+                    "name": "green pane",
+                    "position": [0.0, 1.2, 0.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "green (not sorted)"
+                        }
+                    ]
+                },
+                {
+                    "name": "blue pane",
+                    "position": [0.5, 1.2, -1.0],
+                    "rotation": [90, 0, 0],
+                    "scale": [1.6, 1, 1.6],
+                    "components": [
+                        {
+                            "type": "Mesh Renderer",
+                            "mesh": "pane",
+                            "material": "blue (not sorted)"
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "renderer": {
+        "clearColor": [0.05, 0.07, 0.15, 1]
+    }
+}

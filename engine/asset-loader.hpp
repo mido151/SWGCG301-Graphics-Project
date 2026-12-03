@@ -20,7 +20,7 @@
 //   "textures": { "<name>": "path.png" },
 //   "samplers": { "<name>": { "MIN_FILTER": "...", ... } },
 //   "meshes":   { "<name>": "path.obj"  or  { "type": "plane" } },
-//   "materials": { ... }   <- loaded by Rahma's Material loader (task 35), see asset-loader.cpp
+//   "materials": { ... }   <- Rahma's Material loader (task 35), defined in material/material.cpp
 // }
 // ---------------------------------------------------------------------------------------------
 
@@ -74,19 +74,21 @@ namespace our {
 
     // Declare the per-type versions (defined in asset-loader.cpp) so every .cpp that includes
     // this header uses them. Forward declarations are enough here.
-    class ShaderProgram; class Texture2D; class Sampler; class Mesh;
+    class ShaderProgram; class Texture2D; class Sampler; class Mesh; class Material;
     template<> const char* assetKindName<ShaderProgram>();
     template<> const char* assetKindName<Texture2D>();
     template<> const char* assetKindName<Sampler>();
     template<> const char* assetKindName<Mesh>();
+    template<> const char* assetKindName<Material>();
     template<> void AssetLoader<ShaderProgram>::deserialize(const nlohmann::json& section);
     template<> void AssetLoader<Texture2D>::deserialize(const nlohmann::json& section);
     template<> void AssetLoader<Sampler>::deserialize(const nlohmann::json& section);
     template<> void AssetLoader<Mesh>::deserialize(const nlohmann::json& section);
+    template<> void AssetLoader<Material>::deserialize(const nlohmann::json& section);   // Rahma, task 35
 
     // Task 26: reads the whole "assets" object of a scene file and loads each section.
     void deserializeAllAssets(const nlohmann::json& assetsSection);
 
     // Task 28: frees every asset of every type.
     void clearAllAssets();
-}
+}

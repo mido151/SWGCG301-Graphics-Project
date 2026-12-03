@@ -61,15 +61,15 @@ Every asset has a **name**, and everything else refers to it by that name.
 | Section | Owner | Status |
 |---|---|---|
 | `shaders`, `textures`, `samplers`, `meshes` | Nour | **Done** |
-| `materials` | Rahma (tasks 29 to 35) | Planned (see below) |
+| `materials` | Rahma (tasks 29 to 35) | **Done** (see below) |
 
-### Materials (planned, Rahma)
+### Materials (Rahma, **Done**)
 
 ```json
 "materials": {
     "ground": {
         "type": "textured",                 // "tinted" or "textured"
-        "shader": "textured",               // name from "shaders"
+        "shader": "textured",               // name from "shaders" (assets/shaders/tinted.* or textured.*)
         "tint": [1, 1, 1, 1],
         "texture": "ground",                // textured only: name from "textures"
         "sampler": "default",               // textured only: name from "samplers"
@@ -92,7 +92,16 @@ Every asset has a **name**, and everything else refers to it by that name.
 }
 ```
 
-Every field inside `pipelineState` is optional. A missing field keeps the OpenGL default.
+Every field inside `pipelineState` is optional. A missing field keeps the OpenGL default
+(culling, depth test and blending **off**, masks **on**), so a normal solid object needs at least
+`"faceCulling": { "enabled": true }, "depthTesting": { "enabled": true }`.
+
+- `"tinted"`: one color (`tint`). Shader: `assets/shaders/tinted.vert/.frag`.
+- `"textured"`: `tint * vertex color * texture`. Shader: `assets/shaders/textured.vert/.frag`.
+  `alphaThreshold` > 0 cuts out see-through pixels (leaves, fences) and stays opaque, so it needs no sorting.
+- A see-through material needs **both** `"transparent": true` (drawn after the sky, far to near) and
+  `"blending": { "enabled": true }`. Usually also `"depthMask": false`.
+- Pipeline-state examples for every option: `assets/scenes/test-pipeline-states.json`.
 
 ---
 
@@ -142,8 +151,8 @@ A component type can only be used in a scene after it is registered with **one l
 
 | `"type"` | Fields | Owner | Status |
 |---|---|---|---|
-| `Camera` | `cameraType` (`"perspective"` or `"orthographic"`), `fovY` (degrees), `orthoHeight`, `near`, `far` | Hesham (task 37) | Planned |
-| `Mesh Renderer` | `mesh` (name), `material` (name) | Hesham (task 36) | Planned |
+| `Camera` | `cameraType` (`"perspective"` or `"orthographic"`), `fovY` (degrees), `orthoHeight`, `near`, `far` | Hesham (task 37) | Minimal version in `engine/components/` (by Rahma, for testing the renderer) |
+| `Mesh Renderer` | `mesh` (name), `material` (name) | Hesham (task 36) | Minimal version in `engine/components/` (by Rahma, for testing the renderer) |
 | `Free Camera Controller` | `rotationSensitivity`, `speed`, `speedupFactor`, `fovSensitivity` | Hesham (task 39) | Planned |
 | `Movement` | `linearVelocity` `[x, y, z]` per second, `angularVelocity` `[x, y, z]` degrees per second | Hesham (task 40) | Planned |
 
@@ -155,6 +164,7 @@ Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoa
 
 ```json
 "renderer": {
+    "clearColor": [0.05, 0.07, 0.15, 1],
     "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] },
     "postprocess": {
         "fs": "assets/shaders/postprocess/vignette.frag",
@@ -165,7 +175,8 @@ Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoa
 
 | Key | Owner | Status |
 |---|---|---|
-| `sky` | Nour (the SkyRenderer reads it) | **Done**: `SkyRenderer(json)` |
+| `clearColor` | Rahma (ForwardRenderer) | **Done**. Default `[0.05, 0.07, 0.15, 1]` |
+| `sky` | Nour (the SkyRenderer reads it) | **Done**: `SkyRenderer(json)`, created by the ForwardRenderer |
 | `postprocess` | Hesham (tasks 56 and 57) + Mohamed (task 69) | Planned. Leaving it out means no post-processing. |
 
 ---

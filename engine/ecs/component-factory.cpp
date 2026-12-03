@@ -3,6 +3,8 @@
 #include <vector>
 
 #include "../common/errors.hpp"
+#include "../components/camera.hpp"          // minimal versions by Rahma, owned by Hesham (tasks 36-38)
+#include "../components/mesh-renderer.hpp"
 
 namespace our {
 
@@ -13,8 +15,8 @@ namespace our {
 
     void registerAllComponents() {
         // Add one line per component type here, for example:
-        //   registerComponent<CameraComponent>("Camera");                 // Hesham (task 37)
-        //   registerComponent<MeshRendererComponent>("Mesh Renderer");    // Hesham (task 36)
+        registerComponent<CameraComponent>("Camera");                 // Hesham (task 37)
+        registerComponent<MeshRendererComponent>("Mesh Renderer");    // Hesham (task 36)
         //   registerComponent<FreeCameraControllerComponent>("Free Camera Controller");
         //   registerComponent<MovementComponent>("Movement");
     }

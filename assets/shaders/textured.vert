@@ -1,5 +1,5 @@
 #version 330 core
-// Test shader used by Nour's asset demo (nour_demo). Rahma's TexturedMaterial will bring its own.
+// Textured material vertex shader (Rahma - task 34). Also used by Nour's asset demo.
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec4 color;

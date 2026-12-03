@@ -8,6 +8,7 @@
 #include "texture/sampler.hpp"
 #include "mesh/mesh.hpp"
 #include "mesh/mesh-utils.hpp"
+#include "material/material.hpp"
 
 namespace our {
 
@@ -72,17 +73,17 @@ namespace our {
             else failUnknownType("asset section", section, {"materials", "meshes", "samplers", "shaders", "textures"});
         }
 
-        // RAHMA (task 35): when the Material loader exists, load materials here, e.g.
-        //   if (assetsSection.contains("materials"))
-        //       AssetLoader<Material>::deserialize(assetsSection["materials"]);
-        // and add AssetLoader<Material>::clear() FIRST in clearAllAssets() below.
+        // Materials last (Rahma, task 35): they point at shaders, textures and samplers by name.
+        if (assetsSection.contains("materials"))
+            AssetLoader<Material>::deserialize(assetsSection["materials"]);
     }
 
     void clearAllAssets() {
-        // Materials (when added) must be cleared first because they point at the assets below.
+        // Materials first, because they point at the assets below.
+        AssetLoader<Material>::clear();
         AssetLoader<ShaderProgram>::clear();
         AssetLoader<Texture2D>::clear();
         AssetLoader<Sampler>::clear();
         AssetLoader<Mesh>::clear();
     }
-}
+}

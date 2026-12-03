@@ -59,6 +59,11 @@ add_library(engine STATIC
     engine/ecs/component-factory.cpp
     engine/app/application.cpp                  # Mohamed: application, game loop, scene loading (tasks 63-65)
     engine/app/input.cpp
+    engine/material/pipeline-state.cpp          # Rahma: pipeline state and materials (tasks 29-35)
+    engine/material/material.cpp
+    engine/components/camera.cpp                # minimal Camera / Mesh Renderer so the renderer can be tested (Hesham owns them, tasks 36-38)
+    engine/components/mesh-renderer.cpp
+    engine/renderer/forward-renderer.cpp        # Rahma: forward renderer (tasks 41-48)
 )
 # PUBLIC: anything that links to "engine" also gets these include folders and glfw.
 target_include_directories(engine PUBLIC
@@ -98,3 +103,10 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT S
 # Mohamed's ECS tests (no window needed): build and run ecs_test after changing engine/ecs/.
 add_executable(ecs_test tests/ecs-test.cpp)
 target_link_libraries(ecs_test PRIVATE engine)
+
+# Rahma's renderer tests (tasks 78, 79): pipeline state options and transparent sorting.
+# Opens a hidden window for the OpenGL checks. Build and run renderer_test after changing
+# engine/material/ or engine/renderer/.
+add_executable(renderer_test tests/renderer-test.cpp)
+target_link_libraries(renderer_test PRIVATE engine)
+copy_game_data(renderer_test)
