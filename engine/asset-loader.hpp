@@ -32,6 +32,14 @@
 
 #include "common/errors.hpp"
 
+// The maps below hold unique_ptr<T>, and deleting a T needs its full class. So this header
+// includes every asset type: any .cpp can include asset-loader.hpp alone and it compiles.
+#include "shader/shader.hpp"
+#include "texture/texture2d.hpp"
+#include "texture/sampler.hpp"
+#include "mesh/mesh.hpp"
+#include "material/material.hpp"
+
 namespace our {
 
     // Gives each asset type a readable name for error messages, e.g. "texture".
@@ -73,8 +81,7 @@ namespace our {
     };
 
     // Declare the per-type versions (defined in asset-loader.cpp) so every .cpp that includes
-    // this header uses them. Forward declarations are enough here.
-    class ShaderProgram; class Texture2D; class Sampler; class Mesh; class Material;
+    // this header uses them.
     template<> const char* assetKindName<ShaderProgram>();
     template<> const char* assetKindName<Texture2D>();
     template<> const char* assetKindName<Sampler>();

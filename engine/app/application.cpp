@@ -8,11 +8,6 @@
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 
-// asset-loader.hpp needs the full asset classes (its static maps delete them), so include them first.
-#include "../mesh/mesh.hpp"
-#include "../shader/shader.hpp"
-#include "../texture/sampler.hpp"
-#include "../texture/texture2d.hpp"
 #include "../asset-loader.hpp"
 #include "../common/errors.hpp"
 #include "../diagnostics/gl-debug.hpp"
