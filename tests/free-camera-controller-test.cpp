@@ -1,6 +1,8 @@
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
+#include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
 
 #include "../engine/common/errors.hpp"
@@ -8,6 +10,7 @@
 #include "../engine/components/free-camera-controller.hpp"
 #include "../engine/ecs/component-factory.hpp"
 #include "../engine/ecs/world.hpp"
+#include "../engine/systems/free-camera-controller-system.hpp"
 
 using namespace our;
 
@@ -58,6 +61,51 @@ int main() {
             rejected = true;
         }
         check(rejected, "non-numeric settings are rejected with an engine error");
+    }
+    {
+        World world;
+        Entity* camera = world.add();
+        camera->addComponent<CameraComponent>();
+
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        const bool updated = FreeCameraControllerSystem::applyMouseDelta(
+            *camera, {10.0f, 0.0f}, 0.01f, yaw, pitch);
+        check(updated && std::abs(yaw - glm::degrees(-0.1f)) < 1e-4f,
+              "horizontal mouse movement changes yaw using rotation sensitivity");
+
+        FreeCameraControllerSystem::applyMouseDelta(*camera, {0.0f, -1000.0f}, 0.01f, yaw, pitch);
+        check(std::abs(pitch - 89.0f) < 1e-4f, "upward mouse movement clamps pitch at +89 degrees");
+        FreeCameraControllerSystem::applyMouseDelta(*camera, {0.0f, 1000.0f}, 0.01f, yaw, pitch);
+        check(std::abs(pitch + 89.0f) < 1e-4f, "downward mouse movement clamps pitch at -89 degrees");
+
+        const float yawBeforeInvalidDelta = yaw;
+        const float pitchBeforeInvalidDelta = pitch;
+        const bool invalidUpdated = FreeCameraControllerSystem::applyMouseDelta(
+            *camera, {std::numeric_limits<float>::quiet_NaN(), 1.0f}, 0.01f, yaw, pitch);
+        check(!invalidUpdated && yaw == yawBeforeInvalidDelta && pitch == pitchBeforeInvalidDelta,
+              "invalid mouse offsets are ignored without changing orientation state");
+    }
+    {
+        World world;
+        Entity* parent = world.add();
+        Entity* camera = world.add();
+        camera->parent = parent;
+        parent->localTransform.rotation.y = glm::radians(35.0f);
+        camera->addComponent<CameraComponent>();
+
+        float yaw = 35.0f;
+        float pitch = 0.0f;
+        FreeCameraControllerSystem::applyMouseDelta(*camera, {0.0f, 0.0f}, 0.01f, yaw, pitch);
+        check(std::abs(camera->localTransform.rotation.y) < 1e-4f,
+              "world orientation is converted to local rotation relative to a rotated parent");
+        FreeCameraControllerSystem::applyMouseDelta(*camera, {5.0f, 0.0f}, 0.01f, yaw, pitch);
+        const glm::quat parentQ = glm::angleAxis(parent->localTransform.rotation.y, glm::vec3(0, 1, 0));
+        const glm::quat localQ = glm::angleAxis(camera->localTransform.rotation.y, glm::vec3(0, 1, 0)) *
+                                 glm::angleAxis(camera->localTransform.rotation.x, glm::vec3(1, 0, 0));
+        const glm::vec3 worldForward = parentQ * localQ * glm::vec3(0, 0, -1);
+        check(std::abs(glm::degrees(std::atan2(-worldForward.x, -worldForward.z)) - yaw) < 1e-3f,
+              "mouse yaw remains correct in world space beneath a rotated parent");
     }
 
     std::printf("Free camera controller tests: %d failure(s).\n", failures);

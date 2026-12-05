@@ -63,6 +63,7 @@ add_library(engine STATIC
     engine/material/material.cpp
     engine/components/camera.cpp                # minimal Camera / Mesh Renderer so the renderer can be tested (Hesham owns them, tasks 36-38)
     engine/components/free-camera-controller.cpp # Hesham: free-camera controller configuration (task 39)
+    engine/systems/free-camera-controller-system.cpp # Hesham: mouse look (task 59)
     engine/components/mesh-renderer.cpp
     engine/renderer/forward-renderer.cpp        # Rahma: forward renderer (tasks 41-48)
 )

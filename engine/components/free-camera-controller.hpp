@@ -4,8 +4,8 @@
 
 namespace our {
 
-    // Configuration for the later free-camera input system. This component deliberately does
-    // not read input or modify its owner's transform; those controls are implemented separately.
+    // Configuration consumed by FreeCameraControllerSystem. Input handling and transform updates
+    // stay in the system so this component remains the controller's scene-configurable data.
     class FreeCameraControllerComponent : public Component {
     public:
         float speed = 5.0f;
