@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/quaternion.hpp>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/euler_angles.hpp>
@@ -15,6 +16,7 @@
 #include "../components/free-camera-controller.hpp"
 #include "../ecs/entity.hpp"
 #include "../ecs/world.hpp"
+#include <GLFW/glfw3.h>
 
 namespace our {
 
@@ -55,7 +57,17 @@ namespace our {
     }
 
     void FreeCameraControllerSystem::update(Application& app, World& world, float deltaTime) {
-        (void)deltaTime;
+        const bool canMove = std::isfinite(deltaTime) && deltaTime > 0.0f;
+        const Input& input = app.getInput();
+        glm::vec2 moveInput(0.0f);
+        float verticalInput = 0.0f;
+        if (input.isKeyDown(GLFW_KEY_D)) moveInput.x += 1.0f;
+        if (input.isKeyDown(GLFW_KEY_A)) moveInput.x -= 1.0f;
+        if (input.isKeyDown(GLFW_KEY_W)) moveInput.y += 1.0f;
+        if (input.isKeyDown(GLFW_KEY_S)) moveInput.y -= 1.0f;
+        if (input.isKeyDown(GLFW_KEY_E)) verticalInput += 1.0f;
+        if (input.isKeyDown(GLFW_KEY_Q)) verticalInput -= 1.0f;
+
         const glm::vec2 mouseDelta = app.getInput().getMouseDelta();
         std::unordered_set<Entity*> activeControllers;
         for (const auto& entityPointer : world.getEntities()) {
@@ -77,11 +89,15 @@ namespace our {
                     applyMouseDelta(entity, glm::vec2(0.0f), controller->rotationSensitivity,
                                     state.yawDegrees, state.pitchDegrees);
                 }
-                continue; // Ignore the first sample for this controller to avoid a startup jump.
+                // Ignore the first sample for this controller to avoid a startup jump.
+            } else {
+                applyMouseDelta(entity, mouseDelta, controller->rotationSensitivity,
+                                state.yawDegrees, state.pitchDegrees);
             }
-
-            applyMouseDelta(entity, mouseDelta, controller->rotationSensitivity,
-                            state.yawDegrees, state.pitchDegrees);
+            if (canMove) {
+                applyMovement(entity, moveInput, verticalInput, state.yawDegrees,
+                              controller->speed, deltaTime);
+            }
         }
         for (auto it = lookStates.begin(); it != lookStates.end();) {
             if (activeControllers.count(it->first) == 0) it = lookStates.erase(it);
@@ -114,6 +130,45 @@ namespace our {
         entity.localTransform.rotation = glm::vec3(localPitch, localYaw, localRoll);
         yawDegrees = newYawDegrees;
         pitchDegrees = newPitchDegrees;
+        return true;
+    }
+
+    bool FreeCameraControllerSystem::applyMovement(Entity& entity, glm::vec2 horizontalInput,
+                                                    float verticalInput, float yawDegrees,
+                                                    float speed, float deltaTime) {
+        if (!finite(horizontalInput) || !std::isfinite(verticalInput) ||
+            !std::isfinite(yawDegrees) || !std::isfinite(speed) || speed < 0.0f ||
+            !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
+            return false;
+        }
+
+        const float yawRadians = glm::radians(yawDegrees);
+        const glm::vec3 forward(-std::sin(yawRadians), 0.0f, -std::cos(yawRadians));
+        const glm::vec3 right(std::cos(yawRadians), 0.0f, -std::sin(yawRadians));
+        glm::vec3 horizontal = right * horizontalInput.x + forward * horizontalInput.y;
+        const float horizontalLength = glm::length(horizontal);
+        if (horizontalLength > 1.0f) horizontal /= horizontalLength;
+
+        const glm::vec3 worldDisplacement =
+            (horizontal + glm::vec3(0.0f, verticalInput, 0.0f)) * speed * deltaTime;
+        if (!std::isfinite(worldDisplacement.x) || !std::isfinite(worldDisplacement.y) ||
+            !std::isfinite(worldDisplacement.z)) {
+            return false;
+        }
+
+        glm::vec3 localDisplacement = worldDisplacement;
+        if (entity.parent != nullptr) {
+            const glm::mat4 parentWorld = entity.parent->getLocalToWorldMatrix();
+            const float determinant = glm::determinant(parentWorld);
+            if (!std::isfinite(determinant) || std::abs(determinant) <= 1e-8f) return false;
+            localDisplacement = glm::vec3(glm::inverse(parentWorld) * glm::vec4(worldDisplacement, 0.0f));
+        }
+
+        if (!std::isfinite(localDisplacement.x) || !std::isfinite(localDisplacement.y) ||
+            !std::isfinite(localDisplacement.z)) {
+            return false;
+        }
+        entity.localTransform.position += localDisplacement;
         return true;
     }
 }

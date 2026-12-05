@@ -28,5 +28,10 @@ namespace our {
         // entity rotation. Exposed so the controller math can be tested without a GLFW window.
         static bool applyMouseDelta(Entity& entity, glm::vec2 deltaPixels, float sensitivity,
                                    float& yawDegrees, float& pitchDegrees);
+
+        // Applies keyboard-axis movement: horizontalInput.x = strafe, .y = forward;
+        // verticalInput is world up/down. Inputs are signed and normally in [-1, 1].
+        static bool applyMovement(Entity& entity, glm::vec2 horizontalInput, float verticalInput,
+                                  float yawDegrees, float speed, float deltaTime);
     };
 }

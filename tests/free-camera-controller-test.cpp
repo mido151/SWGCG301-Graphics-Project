@@ -107,6 +107,67 @@ int main() {
         check(std::abs(glm::degrees(std::atan2(-worldForward.x, -worldForward.z)) - yaw) < 1e-3f,
               "mouse yaw remains correct in world space beneath a rotated parent");
     }
+    {
+        World world;
+        Entity* camera = world.add();
+        const auto resetPosition = [&camera]() { camera->localTransform.position = glm::vec3(0.0f); };
+
+        FreeCameraControllerSystem::applyMovement(*camera, {0.0f, 1.0f}, 0.0f, 0.0f, 5.0f, 1.0f);
+        check(glm::length(camera->localTransform.position - glm::vec3(0, 0, -5)) < 1e-4f,
+              "W moves forward along the horizontal camera direction");
+        resetPosition();
+        FreeCameraControllerSystem::applyMovement(*camera, {0.0f, -1.0f}, 0.0f, 0.0f, 5.0f, 1.0f);
+        check(glm::length(camera->localTransform.position - glm::vec3(0, 0, 5)) < 1e-4f,
+              "S moves backward");
+        resetPosition();
+        FreeCameraControllerSystem::applyMovement(*camera, {-1.0f, 0.0f}, 0.0f, 0.0f, 5.0f, 1.0f);
+        check(glm::length(camera->localTransform.position - glm::vec3(-5, 0, 0)) < 1e-4f,
+              "A moves left");
+        resetPosition();
+        FreeCameraControllerSystem::applyMovement(*camera, {1.0f, 0.0f}, 0.0f, 0.0f, 5.0f, 1.0f);
+        check(glm::length(camera->localTransform.position - glm::vec3(5, 0, 0)) < 1e-4f,
+              "D moves right");
+        resetPosition();
+        FreeCameraControllerSystem::applyMovement(*camera, {0.0f, 0.0f}, -1.0f, 90.0f, 5.0f, 1.0f);
+        check(glm::length(camera->localTransform.position - glm::vec3(0, -5, 0)) < 1e-4f,
+              "Q moves down along world vertical, independent of camera yaw");
+        resetPosition();
+        FreeCameraControllerSystem::applyMovement(*camera, {0.0f, 0.0f}, 1.0f, -90.0f, 5.0f, 1.0f);
+        check(glm::length(camera->localTransform.position - glm::vec3(0, 5, 0)) < 1e-4f,
+              "E moves up along world vertical");
+
+        resetPosition();
+        FreeCameraControllerSystem::applyMovement(*camera, {1.0f, 1.0f}, 0.0f, 0.0f, 5.0f, 1.0f);
+        check(std::abs(glm::length(camera->localTransform.position) - 5.0f) < 1e-4f,
+              "diagonal horizontal movement is normalized to the same speed");
+        resetPosition();
+        FreeCameraControllerSystem::applyMovement(*camera, {0.0f, 1.0f}, 0.0f, 0.0f, 5.0f, 0.5f);
+        check(std::abs(glm::length(camera->localTransform.position) - 2.5f) < 1e-4f,
+              "movement distance scales with delta time");
+
+        camera->localTransform.rotation = glm::vec3(0.2f, 0.3f, 0.4f);
+        camera->localTransform.scale = glm::vec3(2.0f, 3.0f, 4.0f);
+        FreeCameraControllerSystem::applyMovement(*camera, {0.0f, 1.0f}, 0.0f, 0.0f, 5.0f, 0.1f);
+        check(camera->localTransform.rotation == glm::vec3(0.2f, 0.3f, 0.4f) &&
+              camera->localTransform.scale == glm::vec3(2.0f, 3.0f, 4.0f),
+              "movement preserves the camera entity rotation and scale");
+        check(!FreeCameraControllerSystem::applyMovement(*camera, {0.0f, 1.0f}, 0.0f, 0.0f, 5.0f, -0.1f),
+              "negative delta time is ignored");
+    }
+    {
+        World world;
+        Entity* parent = world.add();
+        Entity* camera = world.add();
+        camera->parent = parent;
+        parent->localTransform.rotation.y = glm::radians(90.0f);
+        parent->localTransform.scale = glm::vec3(2.0f, 1.0f, 3.0f);
+        FreeCameraControllerSystem::applyMovement(*camera, {0.0f, 1.0f}, 0.0f, 0.0f, 5.0f, 1.0f);
+
+        const glm::vec3 resultingWorldPosition = glm::vec3(
+            parent->getLocalToWorldMatrix() * glm::vec4(camera->localTransform.position, 1.0f));
+        check(glm::length(resultingWorldPosition - glm::vec3(0, 0, -5)) < 1e-4f,
+              "world-space movement is converted through the rotated and scaled parent transform");
+    }
 
     std::printf("Free camera controller tests: %d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
