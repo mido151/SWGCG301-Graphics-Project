@@ -168,6 +168,53 @@ int main() {
         check(glm::length(resultingWorldPosition - glm::vec3(0, 0, -5)) < 1e-4f,
               "world-space movement is converted through the rotated and scaled parent transform");
     }
+    {
+        const float normalSpeed = FreeCameraControllerSystem::effectiveMovementSpeed(5.0f, 3.0f, false);
+        const float boostedSpeed = FreeCameraControllerSystem::effectiveMovementSpeed(5.0f, 3.0f, true);
+        const float restoredSpeed = FreeCameraControllerSystem::effectiveMovementSpeed(5.0f, 3.0f, false);
+        check(normalSpeed == 5.0f && boostedSpeed == 15.0f && restoredSpeed == 5.0f,
+              "Shift temporarily multiplies speed and release immediately restores the base speed");
+        World world;
+        Entity* cameraEntity = world.add();
+        const glm::vec3 start(0.0f);
+        FreeCameraControllerSystem::applyMovement(*cameraEntity, {0.0f, 1.0f}, 1.0f, 0.0f,
+                                                  normalSpeed, 1.0f);
+        const glm::vec3 normalDistance = cameraEntity->localTransform.position - start;
+        cameraEntity->localTransform.position = start;
+        FreeCameraControllerSystem::applyMovement(*cameraEntity, {0.0f, 1.0f}, 1.0f, 0.0f,
+                                                  boostedSpeed, 1.0f);
+        const glm::vec3 boostedDistance = cameraEntity->localTransform.position - start;
+        check(std::abs(glm::length(boostedDistance) / glm::length(normalDistance) - 3.0f) < 1e-4f,
+              "boosted speed applies to horizontal and Q/E movement together");
+    }
+    {
+        CameraComponent camera;
+        camera.fovY = 60.0f;
+        check(FreeCameraControllerSystem::applyScrollZoom(camera, 1.0f, 2.0f) &&
+              camera.fovY == 58.0f,
+              "scrolling up reduces perspective FOV by the configured sensitivity");
+        FreeCameraControllerSystem::applyScrollZoom(camera, -1.0f, 2.0f);
+        check(camera.fovY == 60.0f, "scrolling down increases perspective FOV");
+        FreeCameraControllerSystem::applyScrollZoom(camera, 1.0f, 0.5f);
+        check(camera.fovY == 59.5f, "scroll zoom responds proportionally to FOV sensitivity");
+        FreeCameraControllerSystem::applyScrollZoom(camera, 1000.0f, 1.0f);
+        check(camera.fovY == 1.0f, "perspective FOV is clamped to a 1-degree minimum");
+        FreeCameraControllerSystem::applyScrollZoom(camera, -1000.0f, 1.0f);
+        check(camera.fovY == 90.0f, "perspective FOV is clamped to a 90-degree maximum");
+
+        camera.cameraType = CameraType::Orthographic;
+        camera.fovY = 60.0f;
+        check(!FreeCameraControllerSystem::applyScrollZoom(camera, 4.0f, 1.0f) &&
+              camera.fovY == 60.0f,
+              "scroll zoom leaves orthographic camera settings unchanged");
+
+        camera.cameraType = CameraType::Perspective;
+        const float fovBeforeInvalidScroll = camera.fovY;
+        check(!FreeCameraControllerSystem::applyScrollZoom(
+                  camera, std::numeric_limits<float>::quiet_NaN(), 1.0f) &&
+              camera.fovY == fovBeforeInvalidScroll,
+              "invalid scroll values are ignored safely");
+    }
 
     std::printf("Free camera controller tests: %d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;

@@ -67,13 +67,16 @@ namespace our {
         if (input.isKeyDown(GLFW_KEY_S)) moveInput.y -= 1.0f;
         if (input.isKeyDown(GLFW_KEY_E)) verticalInput += 1.0f;
         if (input.isKeyDown(GLFW_KEY_Q)) verticalInput -= 1.0f;
+        const bool shiftHeld = input.isKeyDown(GLFW_KEY_LEFT_SHIFT) || input.isKeyDown(GLFW_KEY_RIGHT_SHIFT);
+        const glm::vec2 scrollDelta = input.getScrollDelta();
 
         const glm::vec2 mouseDelta = app.getInput().getMouseDelta();
         std::unordered_set<Entity*> activeControllers;
         for (const auto& entityPointer : world.getEntities()) {
             Entity& entity = *entityPointer;
             auto* controller = entity.getComponent<FreeCameraControllerComponent>();
-            if (controller == nullptr || entity.getComponent<CameraComponent>() == nullptr) continue;
+            auto* camera = entity.getComponent<CameraComponent>();
+            if (controller == nullptr || camera == nullptr) continue;
 
             activeControllers.insert(&entity);
             LookState& state = lookStates[&entity];
@@ -96,8 +99,10 @@ namespace our {
             }
             if (canMove) {
                 applyMovement(entity, moveInput, verticalInput, state.yawDegrees,
-                              controller->speed, deltaTime);
+                              effectiveMovementSpeed(controller->speed, controller->speedupFactor, shiftHeld),
+                              deltaTime);
             }
+            applyScrollZoom(*camera, scrollDelta.y, controller->fovSensitivity);
         }
         for (auto it = lookStates.begin(); it != lookStates.end();) {
             if (activeControllers.count(it->first) == 0) it = lookStates.erase(it);
@@ -169,6 +174,31 @@ namespace our {
             return false;
         }
         entity.localTransform.position += localDisplacement;
+        return true;
+    }
+
+    float FreeCameraControllerSystem::effectiveMovementSpeed(float baseSpeed, float speedupFactor,
+                                                              bool shiftHeld) {
+        if (!std::isfinite(baseSpeed) || baseSpeed < 0.0f || !std::isfinite(speedupFactor) ||
+            speedupFactor < 1.0f) {
+            return 0.0f;
+        }
+        const float effectiveSpeed = shiftHeld ? baseSpeed * speedupFactor : baseSpeed;
+        return std::isfinite(effectiveSpeed) ? effectiveSpeed : 0.0f;
+    }
+
+    bool FreeCameraControllerSystem::applyScrollZoom(CameraComponent& camera, float scrollY,
+                                                      float sensitivity) {
+        if (camera.cameraType != CameraType::Perspective || !std::isfinite(scrollY) ||
+            !std::isfinite(sensitivity) || sensitivity < 0.0f || !std::isfinite(camera.fovY)) {
+            return false;
+        }
+        if (scrollY == 0.0f) return false;
+
+        const float requestedFov = camera.fovY - scrollY * sensitivity;
+        if (!std::isfinite(requestedFov)) return false;
+        const float newFov = std::clamp(requestedFov, 1.0f, 90.0f);
+        camera.fovY = newFov;
         return true;
     }
 }

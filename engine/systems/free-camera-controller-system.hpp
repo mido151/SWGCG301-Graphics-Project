@@ -9,6 +9,7 @@
 namespace our {
 
     class Entity;
+    class CameraComponent;
 
     class FreeCameraControllerSystem : public System {
         struct LookState {
@@ -33,5 +34,8 @@ namespace our {
         // verticalInput is world up/down. Inputs are signed and normally in [-1, 1].
         static bool applyMovement(Entity& entity, glm::vec2 horizontalInput, float verticalInput,
                                   float yawDegrees, float speed, float deltaTime);
+
+        static float effectiveMovementSpeed(float baseSpeed, float speedupFactor, bool shiftHeld);
+        static bool applyScrollZoom(CameraComponent& camera, float scrollY, float sensitivity);
     };
 }
