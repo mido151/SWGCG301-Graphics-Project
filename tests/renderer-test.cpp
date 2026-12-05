@@ -803,6 +803,142 @@ static void testSkyPostprocessScene(Application& app, GLFWwindow* window) {
     clearAllAssets();
 }
 
+static void testResizeAndAspectSynchronization(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 80: resize and camera aspect synchronization ----\n");
+    const json scene = json::parse(R"({
+        "assets": {},
+        "world": [
+            { "name": "resize test camera", "components": [ { "type": "Camera", "cameraType": "perspective", "fovY": 60 } ] }
+        ],
+        "renderer": { "clearColor": [0.2, 0.4, 0.6, 1.0] }
+    })");
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+    Entity* cameraEntity = world.findByName("resize test camera");
+    CameraComponent* camera = cameraEntity ? cameraEntity->getComponent<CameraComponent>() : nullptr;
+    check(camera != nullptr, "resize scene loads its perspective camera");
+    if (!camera) return;
+
+    const std::vector<glm::ivec2> requestedSizes = {
+        {1280, 720}, {1600, 900}, {720, 1055}, {800, 800}
+    };
+    GLuint framebufferId = 0;
+    GLuint colorTextureId = 0;
+    for (const glm::ivec2 requested : requestedSizes) {
+        glfwSetWindowSize(window, requested.x, requested.y);
+        glfwPollEvents();
+
+        int pixelWidth = 0, pixelHeight = 0;
+        glfwGetFramebufferSize(window, &pixelWidth, &pixelHeight);
+        const std::string label = std::to_string(requested.x) + "x" + std::to_string(requested.y) +
+                                  " request (" + std::to_string(pixelWidth) + "x" +
+                                  std::to_string(pixelHeight) + " framebuffer pixels)";
+        check(pixelWidth > 0 && pixelHeight > 0, label + " has valid framebuffer pixels");
+        if (pixelWidth <= 0 || pixelHeight <= 0) continue;
+
+        check(renderer.renderToWindow(world, window), label + " renders successfully");
+        const Framebuffer* target = renderer.getSceneFramebuffer();
+        check(target && target->isComplete() && target->getWidth() == pixelWidth &&
+              target->getHeight() == pixelHeight,
+              label + " framebuffer dimensions and completeness match GLFW pixels");
+        if (!target || !target->isComplete()) continue;
+
+        if (framebufferId == 0) framebufferId = target->getFramebufferId();
+        if (colorTextureId == 0) colorTextureId = target->getColorTextureId();
+        check(target->getFramebufferId() == framebufferId && target->getColorTextureId() == colorTextureId,
+              label + " reuses the framebuffer and color texture while reallocating their storage");
+
+        GLint textureWidth = 0, textureHeight = 0;
+        glBindTexture(GL_TEXTURE_2D, target->getColorTextureId());
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &textureWidth);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &textureHeight);
+        check(textureWidth == pixelWidth && textureHeight == pixelHeight,
+              label + " color attachment storage matches the pixel dimensions");
+
+        GLint depthObjectType = 0, depthObjectName = 0;
+        glBindFramebuffer(GL_FRAMEBUFFER, target->getFramebufferId());
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depthObjectType);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depthObjectName);
+        GLint depthWidth = 0, depthHeight = 0;
+        if (depthObjectType == GL_RENDERBUFFER) {
+            glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(depthObjectName));
+            glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &depthWidth);
+            glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &depthHeight);
+        }
+        check(depthObjectType == GL_RENDERBUFFER && depthWidth == pixelWidth && depthHeight == pixelHeight,
+              label + " depth renderbuffer storage matches the pixel dimensions");
+
+        GLint viewport[4] = {};
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        check(viewport[0] == 0 && viewport[1] == 0 && viewport[2] == pixelWidth && viewport[3] == pixelHeight,
+              label + " presentation viewport matches the framebuffer pixels");
+
+        const float aspect = static_cast<float>(pixelWidth) / static_cast<float>(pixelHeight);
+        const glm::mat4 projection = camera->getProjectionMatrix({pixelWidth, pixelHeight});
+        const float expectedXScale = 1.0f / (std::tan(glm::radians(camera->fovY) * 0.5f) * aspect);
+        const float expectedYScale = 1.0f / std::tan(glm::radians(camera->fovY) * 0.5f);
+        check(std::abs(projection[0][0] - expectedXScale) < 1e-4f &&
+              std::abs(projection[1][1] - expectedYScale) < 1e-4f,
+              label + " perspective projection uses the actual framebuffer aspect ratio");
+
+        unsigned char pixel[4] = {};
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glReadPixels(pixelWidth / 2, pixelHeight / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        check(closeColor({pixel[0], pixel[1], pixel[2], pixel[3]}, {51, 102, 153}),
+              label + " presents a rendered frame after resizing");
+    }
+
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    const GLsizei preservedWidth = target ? target->getWidth() : 0;
+    const GLsizei preservedHeight = target ? target->getHeight() : 0;
+    const GLuint preservedFramebuffer = target ? target->getFramebufferId() : 0;
+    const GLuint preservedColor = target ? target->getColorTextureId() : 0;
+
+    glfwIconifyWindow(window);
+    glfwPollEvents();
+    int minimizedWidth = 0, minimizedHeight = 0;
+    glfwGetFramebufferSize(window, &minimizedWidth, &minimizedHeight);
+    if (minimizedWidth <= 0 || minimizedHeight <= 0) {
+        check(!renderer.renderToWindow(world, window), "zero-sized minimized framebuffer skips rendering");
+        check(target && target->isComplete() && target->getWidth() == preservedWidth &&
+              target->getHeight() == preservedHeight && target->getFramebufferId() == preservedFramebuffer &&
+              target->getColorTextureId() == preservedColor,
+              "minimizing preserves the last valid framebuffer and attachments");
+    } else {
+        std::printf("[SKIP] Hidden GLFW window did not expose zero framebuffer dimensions after iconification (%dx%d).\n",
+                    minimizedWidth, minimizedHeight);
+    }
+
+    glfwRestoreWindow(window);
+    glfwSetWindowSize(window, 800, 800);
+    glfwPollEvents();
+    int restoredWidth = 0, restoredHeight = 0;
+    glfwGetFramebufferSize(window, &restoredWidth, &restoredHeight);
+    check(restoredWidth > 0 && restoredHeight > 0 && renderer.renderToWindow(world, window),
+          "restoring to a square window resumes rendering");
+    target = renderer.getSceneFramebuffer();
+    check(target && target->isComplete() && target->getWidth() == restoredWidth &&
+          target->getHeight() == restoredHeight,
+          "restored framebuffer attachments match the current GLFW pixel dimensions");
+
+    Framebuffer zeroSizeGuard;
+    check(zeroSizeGuard.resize(32, 24), "zero-size guard creates a valid initial framebuffer");
+    const GLuint zeroGuardId = zeroSizeGuard.getFramebufferId();
+    const GLuint zeroGuardColor = zeroSizeGuard.getColorTextureId();
+    check(!zeroSizeGuard.resize(0, 0) && zeroSizeGuard.isComplete() &&
+          zeroSizeGuard.getWidth() == 32 && zeroSizeGuard.getHeight() == 24 &&
+          zeroSizeGuard.getFramebufferId() == zeroGuardId && zeroSizeGuard.getColorTextureId() == zeroGuardColor,
+          "zero-sized allocation request preserves existing framebuffer resources");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
 static void testAspect() {
     std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
     World world;
@@ -850,6 +986,7 @@ int main(int argc, char** argv) {
         testMaterialSceneVariant(app, window);
         testHierarchyScene(app, window);
         testSkyPostprocessScene(app, window);
+        testResizeAndAspectSynchronization(app, window);
         testAspect();
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());
