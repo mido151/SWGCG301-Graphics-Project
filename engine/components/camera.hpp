@@ -23,7 +23,7 @@ namespace our {
     class CameraComponent : public Component {
     public:
         CameraType cameraType = CameraType::Perspective;
-        float fovY = glm::radians(60.0f);   // vertical field of view, RADIANS (degrees in the file)
+        float fovY = 60.0f;                 // vertical field of view in degrees (also degrees in JSON)
         float orthoHeight = 10.0f;          // world units visible from bottom to top (orthographic)
         float nearPlane = 0.1f, farPlane = 100.0f;   // "near" / "far" in the file (not member names: windows.h defines near/far macros)
 
@@ -36,5 +36,19 @@ namespace our {
         // Camera space -> clip space. viewportSize is in pixels; it gives the aspect ratio, so
         // the picture does not stretch when the window is resized.
         glm::mat4 getProjectionMatrix(glm::ivec2 viewportSize) const;
+        glm::mat4 getProjectionMatrix(float aspectRatio) const;
+
+        // Clip-space transform for world-space points: projection * view.
+        glm::mat4 getViewProjectionMatrix(glm::ivec2 viewportSize) const;
+        glm::mat4 getViewProjectionMatrix(float aspectRatio) const;
+
+        CameraType getCameraType() const { return cameraType; }
+        float getFieldOfViewDegrees() const { return fovY; }
+        float getOrthographicHeight() const { return orthoHeight; }
+        float getNearPlane() const { return nearPlane; }
+        float getFarPlane() const { return farPlane; }
+
+    private:
+        void validateProjectionParameters() const;
     };
 }
