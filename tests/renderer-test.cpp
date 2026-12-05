@@ -567,6 +567,111 @@ static void testBasicMaterialScene(Application& app, GLFWwindow* window) {
     check(texturedPixelCount > 20, "textured checker cube produces visible pixels in the right half of the scene");
 }
 
+static void testHierarchyScene(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 73: hierarchy scene follows parent transforms ----\n");
+    const json scene = loadJsonFile("assets/scenes/test-hierarchy.json");
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+
+    Entity* parent = world.findByName("movable group parent");
+    Entity* leftChild = world.findByName("left teal child");
+    Entity* rightChild = world.findByName("right checker child");
+    check(parent && leftChild && rightChild && leftChild->parent == parent && rightChild->parent == parent,
+          "scene loader attaches both rendered child entities to the group parent");
+    if (!parent || !leftChild || !rightChild) return;
+    check(leftChild->getComponent<MeshRendererComponent>() && rightChild->getComponent<MeshRendererComponent>(),
+          "both children have mesh renderer components");
+
+    const auto worldPosition = [](const Entity* entity) {
+        return glm::vec3(entity->getLocalToWorldMatrix() * glm::vec4(0, 0, 0, 1));
+    };
+    const glm::vec3 initialLeft = worldPosition(leftChild);
+    const glm::vec3 initialRight = worldPosition(rightChild);
+    check(glm::length(initialLeft - glm::vec3(-1.45f, 0.85f, 0.0f)) < 1e-4f &&
+          glm::length(initialRight - glm::vec3(1.45f, 0.85f, 0.0f)) < 1e-4f,
+          "children begin at their distinct local offsets in world space");
+
+    check(renderer.renderToWindow(world, window), "hierarchy scene renders before moving its parent");
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    if (!target || !target->isComplete()) {
+        check(false, "hierarchy scene framebuffer is complete");
+        return;
+    }
+    const int width = target->getWidth();
+    const int height = target->getHeight();
+    const auto readPixels = [&]() {
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        return pixels;
+    };
+    const auto tintedCentroidX = [&](const std::vector<unsigned char>& pixels) {
+        long long xSum = 0;
+        int count = 0;
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const size_t offset = (static_cast<size_t>(y) * width + x) * 4;
+                if (pixels[offset] < 50 && pixels[offset + 1] > 170 && pixels[offset + 2] > 210) {
+                    xSum += x;
+                    ++count;
+                }
+            }
+        }
+        return count > 0 ? static_cast<float>(xSum) / count : -1.0f;
+    };
+    const std::vector<unsigned char> beforeMove = readPixels();
+    const float initialTintedX = tintedCentroidX(beforeMove);
+    check(initialTintedX >= 0.0f, "the rendered image contains the tinted child before movement");
+
+    parent->localTransform.position = {1.0f, 0.0f, 0.0f};
+    const glm::vec3 translatedLeft = worldPosition(leftChild);
+    const glm::vec3 translatedRight = worldPosition(rightChild);
+    check(glm::length((translatedLeft - initialLeft) - glm::vec3(1, 0, 0)) < 1e-4f &&
+          glm::length((translatedRight - initialRight) - glm::vec3(1, 0, 0)) < 1e-4f,
+          "parent translation moves both child world positions by the same offset");
+    check(renderer.renderToWindow(world, window), "hierarchy scene renders after parent translation");
+    const std::vector<unsigned char> translatedPixels = readPixels();
+    const float movedTintedX = tintedCentroidX(translatedPixels);
+    check(movedTintedX > initialTintedX + 3.0f,
+          "parent translation moves the tinted child pixels right in the rendered image");
+
+    const float yaw = glm::radians(30.0f);
+    parent->localTransform.rotation.y = yaw;
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    const glm::vec3 expectedLeft(1.0f + c * -1.45f, 0.85f, -s * -1.45f);
+    const glm::vec3 expectedRight(1.0f + c * 1.45f, 0.85f, -s * 1.45f);
+    check(glm::length(worldPosition(leftChild) - expectedLeft) < 1e-4f &&
+          glm::length(worldPosition(rightChild) - expectedRight) < 1e-4f,
+          "parent yaw rotates both child offsets around the group origin");
+
+    renderer.collect(world);
+    bool rendererUsesUpdatedMatrices = true;
+    for (Entity* child : {leftChild, rightChild}) {
+        const auto* childRenderer = child->getComponent<MeshRendererComponent>();
+        bool found = false;
+        for (const RenderCommand& command : renderer.getOpaqueCommands()) {
+            if (command.material != childRenderer->material) continue;
+            found = true;
+            for (int column = 0; column < 4; ++column) {
+                for (int row = 0; row < 4; ++row) {
+                    rendererUsesUpdatedMatrices = rendererUsesUpdatedMatrices &&
+                        std::abs(command.localToWorld[column][row] - child->getLocalToWorldMatrix()[column][row]) < 1e-5f;
+                }
+            }
+        }
+        rendererUsesUpdatedMatrices = rendererUsesUpdatedMatrices && found;
+    }
+    check(rendererUsesUpdatedMatrices, "renderer commands use each child's updated parent-aware world matrix");
+    check(renderer.renderToWindow(world, window), "hierarchy scene renders after parent rotation");
+    check(readPixels() != translatedPixels, "parent rotation changes the rendered child image");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
 static void testAspect() {
     std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
     World world;
@@ -611,6 +716,7 @@ int main(int argc, char** argv) {
         testBlendResult(app);
         testFramebufferPresentation(app, window);
         testBasicMaterialScene(app, window);
+        testHierarchyScene(app, window);
         testAspect();
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());
