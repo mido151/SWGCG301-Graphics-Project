@@ -4,6 +4,7 @@
 
 #include "../common/errors.hpp"
 #include "../components/camera.hpp"          // minimal versions by Rahma, owned by Hesham (tasks 36-38)
+#include "../components/free-camera-controller.hpp"
 #include "../components/mesh-renderer.hpp"
 
 namespace our {
@@ -17,7 +18,7 @@ namespace our {
         // Add one line per component type here, for example:
         registerComponent<CameraComponent>("Camera");                 // Hesham (task 37)
         registerComponent<MeshRendererComponent>("Mesh Renderer");    // Hesham (task 36)
-        //   registerComponent<FreeCameraControllerComponent>("Free Camera Controller");
+        registerComponent<FreeCameraControllerComponent>("Free Camera Controller"); // Hesham (task 39)
         //   registerComponent<MovementComponent>("Movement");
     }
 
