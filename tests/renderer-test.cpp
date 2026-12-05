@@ -16,12 +16,14 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
 
 #include "../engine/app/app-config.hpp"
@@ -939,6 +941,128 @@ static void testResizeAndAspectSynchronization(Application& app, GLFWwindow* win
     clearAllAssets();
 }
 
+static bool matrixNear(const glm::mat4& actual, const glm::mat4& expected, float tolerance = 1e-5f) {
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            if (std::abs(actual[column][row] - expected[column][row]) > tolerance) return false;
+        }
+    }
+    return true;
+}
+
+static float projectedDepth(const glm::mat4& projection, float viewDistance) {
+    const glm::vec4 clip = projection * glm::vec4(0.0f, 0.0f, -viewDistance, 1.0f);
+    return clip.z / clip.w;
+}
+
+static void testCameraProjectionAndJson() {
+    std::printf("\n---- task 81: perspective and orthographic cameras ----\n");
+
+    World perspectiveWorld;
+    perspectiveWorld.deserialize(json::parse(R"([
+        { "name": "perspective camera", "position": [3, 2, 5], "rotation": [8, 23, 0],
+          "components": [ { "type": "Camera", "cameraType": "perspective", "fovY": 70, "near": 0.25, "far": 250 } ] }
+    ])"));
+    Entity* perspectiveEntity = perspectiveWorld.findByName("perspective camera");
+    CameraComponent* perspective = perspectiveEntity ? perspectiveEntity->getComponent<CameraComponent>() : nullptr;
+    check(perspective && perspective->getCameraType() == CameraType::Perspective &&
+          perspective->getFieldOfViewDegrees() == 70.0f && perspective->getNearPlane() == 0.25f &&
+          perspective->getFarPlane() == 250.0f,
+          "perspective JSON camera type, degree FOV, near and far values deserialize");
+    if (!perspective) return;
+
+    const float wideAspect = 16.0f / 9.0f;
+    const glm::mat4 perspectiveWide = perspective->getProjectionMatrix(wideAspect);
+    const glm::mat4 expectedPerspective = glm::perspective(glm::radians(70.0f), wideAspect, 0.25f, 250.0f);
+    check(matrixNear(perspectiveWide, expectedPerspective),
+          "perspective matrix matches GLM using FOV converted from degrees");
+    check(std::abs(perspectiveWide[1][1] - 1.0f / std::tan(glm::radians(35.0f))) < 1e-5f,
+          "perspective vertical scale uses the configured 70-degree vertical FOV");
+
+    const glm::mat4 perspectiveSquare = perspective->getProjectionMatrix(1.0f);
+    check(std::abs(perspectiveWide[0][0] - perspectiveSquare[0][0] / wideAspect) < 1e-5f &&
+          std::abs(perspectiveWide[1][1] - perspectiveSquare[1][1]) < 1e-6f,
+          "perspective aspect changes horizontal scale while preserving vertical FOV");
+    check(std::abs(projectedDepth(perspectiveWide, perspective->getNearPlane()) + 1.0f) < 1e-4f &&
+          std::abs(projectedDepth(perspectiveWide, perspective->getFarPlane()) - 1.0f) < 1e-4f,
+          "perspective near and far planes map to OpenGL NDC depth -1 and +1");
+
+    const glm::mat4 perspectiveView = perspective->getViewMatrix();
+    const glm::mat4 perspectiveVP = perspective->getViewProjectionMatrix(wideAspect);
+    check(matrixNear(perspectiveVP, perspectiveWide * perspectiveView) &&
+          matrixNear(perspective->getViewProjectionMatrix({1600, 900}),
+                     perspective->getProjectionMatrix({1600, 900}) * perspectiveView),
+          "perspective view-projection is projection multiplied by the parent-aware view matrix");
+
+    World orthographicWorld;
+    orthographicWorld.deserialize(json::parse(R"([
+        { "name": "orthographic camera", "position": [-2, 4, 6], "rotation": [0, -15, 0],
+          "components": [ { "type": "Camera", "cameraType": "orthographic", "orthoHeight": 8, "fovY": 60, "near": 0.5, "far": 50 } ] }
+    ])"));
+    Entity* orthographicEntity = orthographicWorld.findByName("orthographic camera");
+    CameraComponent* orthographic = orthographicEntity ? orthographicEntity->getComponent<CameraComponent>() : nullptr;
+    check(orthographic && orthographic->getCameraType() == CameraType::Orthographic &&
+          orthographic->getOrthographicHeight() == 8.0f && orthographic->getNearPlane() == 0.5f &&
+          orthographic->getFarPlane() == 50.0f,
+          "orthographic JSON camera type, height, near and far values deserialize");
+    if (!orthographic) return;
+
+    const float orthoAspect = 2.0f;
+    const glm::mat4 orthoWide = orthographic->getProjectionMatrix(orthoAspect);
+    const glm::mat4 expectedOrtho = glm::ortho(-8.0f, 8.0f, -4.0f, 4.0f, 0.5f, 50.0f);
+    check(matrixNear(orthoWide, expectedOrtho),
+          "orthographic projection uses height 8 and derives width 16 from aspect 2");
+    const glm::mat4 orthoSquare = orthographic->getProjectionMatrix(1.0f);
+    check(std::abs(orthoWide[0][0] - 0.125f) < 1e-6f && std::abs(orthoWide[1][1] - 0.25f) < 1e-6f &&
+          std::abs(orthoSquare[0][0] - orthoWide[0][0] * 2.0f) < 1e-6f &&
+          std::abs(orthoSquare[1][1] - orthoWide[1][1]) < 1e-6f,
+          "orthographic width expands with aspect ratio while height stays fixed");
+    orthographic->fovY = 110.0f;
+    check(matrixNear(orthographic->getProjectionMatrix(orthoAspect), orthoWide),
+          "orthographic projection does not use the perspective FOV");
+    check(std::abs(projectedDepth(orthoWide, orthographic->getNearPlane()) + 1.0f) < 1e-4f &&
+          std::abs(projectedDepth(orthoWide, orthographic->getFarPlane()) - 1.0f) < 1e-4f,
+          "orthographic near and far planes map to OpenGL NDC depth -1 and +1");
+    const glm::mat4 orthoView = orthographic->getViewMatrix();
+    check(matrixNear(orthographic->getViewProjectionMatrix(orthoAspect), orthoWide * orthoView),
+          "orthographic view-projection uses projection multiplied by view");
+
+    CameraComponent defaults;
+    defaults.deserialize(json::object());
+    check(defaults.getCameraType() == CameraType::Perspective && defaults.getFieldOfViewDegrees() == 60.0f &&
+          defaults.getOrthographicHeight() == 10.0f && defaults.getNearPlane() == 0.1f &&
+          defaults.getFarPlane() == 100.0f,
+          "omitted optional camera fields retain the documented defaults");
+
+    check(matrixNear(perspective->getProjectionMatrix(0.0f), perspective->getProjectionMatrix(1.0f)) &&
+          matrixNear(perspective->getProjectionMatrix(-2.0f), perspective->getProjectionMatrix(1.0f)) &&
+          matrixNear(perspective->getProjectionMatrix(std::numeric_limits<float>::quiet_NaN()),
+                     perspective->getProjectionMatrix(1.0f)),
+          "zero, negative and non-finite aspect ratios use the existing safe square fallback");
+
+    check(throwsWith([] { CameraComponent c; c.deserialize(json{{"fovY", 0.0f}}); }, "fovY") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"fovY", 180.0f}}); }, "fovY") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"fovY", -1.0f}}); }, "fovY"),
+          "zero, negative and 180-degree FOV values are rejected");
+    check(throwsWith([] { CameraComponent c; c.deserialize(json{{"orthoHeight", 0.0f}}); }, "orthoHeight") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"orthoHeight", -2.0f}}); }, "orthoHeight"),
+          "zero and negative orthographic heights are rejected");
+    check(throwsWith([] { CameraComponent c; c.deserialize(json{{"near", 0.0f}}); }, "near") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"near", -0.1f}}); }, "near") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"near", 2.0f}, {"far", 2.0f}}); }, "far") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"near", 3.0f}, {"far", 2.0f}}); }, "far"),
+          "nonpositive near planes and far planes not greater than near are rejected");
+    check(throwsWith([] {
+              CameraComponent c;
+              c.deserialize(json{{"fovY", std::numeric_limits<float>::infinity()}});
+          }, "fovY") &&
+          throwsWith([] {
+              CameraComponent c;
+              c.deserialize(json{{"orthoHeight", std::numeric_limits<float>::quiet_NaN()}});
+          }, "orthoHeight"),
+          "non-finite camera projection values are rejected");
+}
+
 static void testAspect() {
     std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
     World world;
@@ -987,6 +1111,7 @@ int main(int argc, char** argv) {
         testHierarchyScene(app, window);
         testSkyPostprocessScene(app, window);
         testResizeAndAspectSynchronization(app, window);
+        testCameraProjectionAndJson();
         testAspect();
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());
