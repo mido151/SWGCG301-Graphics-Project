@@ -37,6 +37,7 @@
 #include "../engine/shader/shader.hpp"
 #include "../engine/texture/sampler.hpp"
 #include "../engine/texture/texture2d.hpp"
+#include "../Rendering/Framebuffer.h"
 
 using namespace our;
 using json = nlohmann::json;
@@ -358,6 +359,102 @@ static void testBlendResult(Application& app) {
 }
 
 // Task 47: resizing changes the aspect ratio of the projection, so nothing stretches.
+static void testFramebufferPresentation(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 54: framebuffer scene pass and presentation ----\n");
+    const json scene = json::parse(R"({
+        "assets": {
+            "meshes": { "plane": { "type": "plane" } },
+            "materials": { "solid": { "type": "tinted", "shader": "tinted", "tint": [1, 0, 0, 1] } }
+        },
+        "world": [
+            { "name": "camera", "components": [ { "type": "Camera" } ] },
+            { "name": "test plane", "position": [0, 0, -2], "rotation": [90, 0, 0],
+              "scale": [10, 1, 10],
+              "components": [ { "type": "Mesh Renderer", "mesh": "plane", "material": "solid" } ] }
+        ],
+        "renderer": { "clearColor": [0.2, 0.4, 0.6, 1.0] }
+    })");
+    json sceneWithShaders = scene;
+    sceneWithShaders["assets"]["shaders"] = SHADERS;
+
+    World world;
+    ForwardRenderer renderer;
+    loadScene(sceneWithShaders, world, renderer, app);
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    check(renderer.renderToWindow(world, window), "scene pass and fullscreen presentation complete");
+    GLint drawFramebuffer = -1, readFramebuffer = -1, viewport[4] = {};
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    check(drawFramebuffer == 0 && readFramebuffer == 0 && viewport[0] == 0 && viewport[1] == 0 &&
+          viewport[2] == width && viewport[3] == height,
+          "presentation leaves the default framebuffer and window viewport active");
+
+    glfwGetFramebufferSize(window, &width, &height);
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    check(target && target->isComplete() && target->getWidth() == width && target->getHeight() == height,
+          "scene color and depth attachments use the window framebuffer dimensions");
+
+    if (target && target->isComplete()) {
+        unsigned char pixel[4] = {};
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+        glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        check(closeColor({pixel[0], pixel[1], pixel[2], pixel[3]}, {255, 0, 0}),
+              "drawn mesh is present in the off-screen color attachment");
+
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glFinish();
+        glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        check(closeColor({pixel[0], pixel[1], pixel[2], pixel[3]}, {255, 0, 0}),
+              "fullscreen presentation copies rendered mesh color to the window back buffer");
+    }
+
+    glfwSetWindowSize(window, 96, 48);
+    glfwPollEvents();
+    check(renderer.renderToWindow(world, window), "renderer succeeds after a window resize");
+    glfwGetFramebufferSize(window, &width, &height);
+    target = renderer.getSceneFramebuffer();
+    check(target && target->getWidth() == width && target->getHeight() == height && target->isComplete(),
+          "off-screen framebuffer follows resized framebuffer pixel dimensions");
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    check(viewport[2] == width && viewport[3] == height,
+          "default framebuffer viewport follows the resized window");
+
+    world.clear();
+    Entity* invalidCameraEntity = world.add();
+    invalidCameraEntity->localTransform.scale.x = 0.0f;
+    invalidCameraEntity->addComponent<CameraComponent>();
+    bool renderFailed = false;
+    try {
+        renderer.renderToWindow(world, window);
+    } catch (const EngineError&) {
+        renderFailed = true;
+    }
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    check(renderFailed && drawFramebuffer == 0 && readFramebuffer == 0 &&
+          viewport[2] == width && viewport[3] == height,
+          "framebuffer binding and viewport are restored when the scene pass throws");
+
+    const GLsizei previousWidth = target ? target->getWidth() : 0;
+    const GLsizei previousHeight = target ? target->getHeight() : 0;
+    check(!renderer.renderToWindow(world, nullptr), "null window is safely skipped");
+    check(target && target->getWidth() == previousWidth && target->getHeight() == previousHeight,
+          "skipping an invalid window leaves valid attachments unchanged");
+
+    Framebuffer zeroSizeCheck;
+    check(zeroSizeCheck.resize(8, 8) && !zeroSizeCheck.resize(0, 8) &&
+          zeroSizeCheck.getWidth() == 8 && zeroSizeCheck.getHeight() == 8,
+          "zero-sized resize does not allocate or discard valid attachments");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
 static void testAspect() {
     std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
     World world;
@@ -400,6 +497,7 @@ int main(int argc, char** argv) {
         testMaterials();
         testSorting(app);
         testBlendResult(app);
+        testFramebufferPresentation(app, window);
         testAspect();
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());

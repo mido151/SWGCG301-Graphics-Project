@@ -90,7 +90,8 @@ function(copy_game_data TARGET_NAME)
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:${TARGET_NAME}>/assets"
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/config" "$<TARGET_FILE_DIR:${TARGET_NAME}>/config"
-        COMMENT "Copying assets/ and config/ next to ${TARGET_NAME}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/shaders" "$<TARGET_FILE_DIR:${TARGET_NAME}>/shaders"
+        COMMENT "Copying assets/, config/ and shaders/ next to ${TARGET_NAME}"
     )
 endfunction()
 copy_game_data(nour_demo)

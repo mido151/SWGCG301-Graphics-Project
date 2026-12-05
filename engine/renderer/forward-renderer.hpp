@@ -24,8 +24,8 @@
 //       "clearColor": [0.05, 0.07, 0.15, 1],
 //       "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] }   <- Nour's SkyRenderer
 //   }
-// Post-processing ("postprocess", Hesham tasks 54-57 + Mohamed task 69) plugs in at the
-// marked spot in update(): render the scene into Hesham's framebuffer instead of the screen.
+// Task 54 renders each scene into the reusable framebuffer and presents it with the existing
+// post-process shader and fullscreen triangle. Task 57 will add configurable effect settings.
 // ---------------------------------------------------------------------------------------------
 
 #include <memory>
@@ -35,9 +35,13 @@
 
 #include "../ecs/system.hpp"
 
+class Framebuffer;
+class FullscreenTriangle;
+struct GLFWwindow;
+
 namespace our {
 
-    class Entity; class Mesh; class Material; class CameraComponent; class SkyRenderer;
+    class Entity; class Mesh; class Material; class CameraComponent; class SkyRenderer; class ShaderProgram;
 
     // Everything needed to draw one object, collected once per frame.
     struct RenderCommand {
@@ -61,6 +65,9 @@ namespace our {
 
     class ForwardRenderer : public System {
         std::unique_ptr<SkyRenderer> sky;          // null = no sky in this scene
+        std::unique_ptr<::Framebuffer> sceneFramebuffer;
+        std::unique_ptr<::FullscreenTriangle> fullscreenTriangle;
+        std::unique_ptr<ShaderProgram> postprocessShader;
         glm::vec4 clearColor = {0.05f, 0.07f, 0.15f, 1.0f};
         bool warnedNoCamera = false;
 
@@ -75,8 +82,13 @@ namespace our {
         void update(Application& app, World& world, float deltaTime) override;
         void onSceneUnloaded(Application& app) override;
 
-        // Draws the world into whatever framebuffer is bound now (the screen, or later Hesham's
-        // post-processing framebuffer). size = framebuffer size in pixels. update() calls it.
+        // Renders into the reusable scene framebuffer and presents its color texture to the
+        // window's default framebuffer. Returns false for invalid/minimized windows.
+        bool renderToWindow(World& world, GLFWwindow* window);
+        const ::Framebuffer* getSceneFramebuffer() const { return sceneFramebuffer.get(); }
+
+        // Draws the world into whatever framebuffer is bound now. Used by renderer tests and by
+        // renderToWindow() for the off-screen scene pass.
         void render(World& world, glm::ivec2 size);
 
         // Task 41-43, exposed for the tests: fills the two lists. Returns the camera that was
