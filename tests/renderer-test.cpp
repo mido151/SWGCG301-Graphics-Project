@@ -14,8 +14,13 @@
 // ---------------------------------------------------------------------------------------------
 
 #include <cmath>
+#include <chrono>
+#include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <vector>
@@ -37,6 +42,7 @@
 #include "../engine/material/material.hpp"
 #include "../engine/material/pipeline-state.hpp"
 #include "../engine/mesh/mesh.hpp"
+#include "../engine/mesh/mesh-utils.hpp"
 #include "../engine/renderer/forward-renderer.hpp"
 #include "../engine/shader/shader.hpp"
 #include "../engine/texture/sampler.hpp"
@@ -198,10 +204,139 @@ static void testPipelineStateSetup() {
 
 // ============================================================================ materials (tasks 32-35)
 
+static void testMeshTangentData() {
+    std::printf("\n---- task 101: OBJ vertex attributes and tangent frames ----\n");
+    const auto cube = mesh_utils::loadOBJData("assets/models/cube.obj");
+    check(!cube.vertices.empty() && !cube.elements.empty(), "existing cube OBJ loads CPU vertex and index data");
+    int normalCount = 0, uvCount = 0, validTangentCount = 0;
+    bool tangentValuesFinite = true;
+    bool tangentFramesValid = true;
+    for (const Vertex& vertex : cube.vertices) {
+        if (glm::dot(vertex.normal, vertex.normal) > 0.5f) ++normalCount;
+        if (glm::dot(vertex.texCoord, vertex.texCoord) > 1e-6f) ++uvCount;
+        const glm::vec3 tangent(vertex.tangent);
+        tangentValuesFinite = tangentValuesFinite && std::isfinite(tangent.x) && std::isfinite(tangent.y) &&
+                              std::isfinite(tangent.z) && std::isfinite(vertex.tangent.w);
+        if (vertex.tangent.w != 0.0f) {
+            ++validTangentCount;
+            const float normalLength = glm::length(vertex.normal);
+            tangentFramesValid = tangentFramesValid && std::abs(glm::length(tangent) - 1.0f) < 1e-4f &&
+                std::abs(glm::dot(glm::normalize(vertex.normal), tangent)) < 1e-4f &&
+                (vertex.tangent.w == -1.0f || vertex.tangent.w == 1.0f) && normalLength > 0.0f;
+        }
+    }
+    check(normalCount == static_cast<int>(cube.vertices.size()), "OBJ importer preserves available vertex normals");
+    check(uvCount > 0, "OBJ importer preserves available texture coordinates");
+    check(validTangentCount > 0 && tangentValuesFinite && tangentFramesValid,
+          "generated cube tangents are finite, normalized, perpendicular and carry handedness");
+
+    const auto crystal = mesh_utils::loadOBJData("assets/models/crystal.obj");
+    check(!crystal.vertices.empty() && !crystal.elements.empty() &&
+          std::all_of(crystal.vertices.begin(), crystal.vertices.end(), [](const Vertex& v) {
+              return std::isfinite(v.position.x) && std::isfinite(v.position.y) && std::isfinite(v.position.z) &&
+                     std::isfinite(v.texCoord.x) && std::isfinite(v.texCoord.y) &&
+                     std::isfinite(v.normal.x) && std::isfinite(v.normal.y) && std::isfinite(v.normal.z) &&
+                     std::isfinite(v.tangent.x) && std::isfinite(v.tangent.y) && std::isfinite(v.tangent.z) &&
+                     std::isfinite(v.tangent.w);
+          }),
+          "existing crystal OBJ attributes and tangent fallbacks remain finite");
+
+    const auto uniqueSuffix = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const std::filesystem::path fixtureDirectory = std::filesystem::temp_directory_path() /
+        ("swgcg_task101_" + uniqueSuffix);
+    std::error_code filesystemError;
+    std::filesystem::create_directories(fixtureDirectory, filesystemError);
+    if (filesystemError) {
+        check(false, "temporary OBJ fixtures can be created");
+        return;
+    }
+    const auto writeFixture = [&](const char* name, const char* data) {
+        std::ofstream file(fixtureDirectory / name, std::ios::binary);
+        file << data;
+        return file.good();
+    };
+    const char* baseVertices =
+        "v 0 0 0\n"
+        "v 1 0 0\n"
+        "v 0 1 0\n"
+        "vn 0 0 1\n";
+    const std::string validOBJ = std::string(baseVertices) +
+        "vt 0 0\nvt 1 0\nvt 0 1\n"
+        "f 1/1/1 2/2/1 3/3/1\n";
+    const std::string missingUVOBJ = std::string(baseVertices) + "f 1//1 2//1 3//1\n";
+    const std::string degenerateUVOBJ = std::string(baseVertices) +
+        "vt 0 0\nvt 0 0\nvt 0 0\n"
+        "f 1/1/1 2/2/1 3/3/1\n";
+    const std::string missingNormalOBJ =
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+        "vt 0 0\nvt 1 0\nvt 0 1\n"
+        "f 1/1 2/2 3/3\n";
+    const bool fixturesWritten = writeFixture("valid.obj", validOBJ.c_str()) &&
+        writeFixture("missing_uv.obj", missingUVOBJ.c_str()) &&
+        writeFixture("degenerate_uv.obj", degenerateUVOBJ.c_str()) &&
+        writeFixture("missing_normal.obj", missingNormalOBJ.c_str());
+    check(fixturesWritten, "valid, missing-UV, degenerate-UV and missing-normal OBJ fixtures are written");
+    if (fixturesWritten) {
+        const auto valid = mesh_utils::loadOBJData((fixtureDirectory / "valid.obj").string());
+        check(valid.vertices.size() == 3 && std::abs(valid.vertices[0].tangent.x - 1.0f) < 1e-5f &&
+              std::abs(valid.vertices[0].tangent.y) < 1e-5f && std::abs(valid.vertices[0].tangent.z) < 1e-5f &&
+              valid.vertices[0].tangent.w == 1.0f,
+              "valid UV triangle generates the expected positive-X tangent and handedness");
+
+        const auto hasZeroTangents = [](const mesh_utils::OBJMeshData& data) {
+            return !data.vertices.empty() && std::all_of(data.vertices.begin(), data.vertices.end(), [](const Vertex& v) {
+                return v.tangent == glm::vec4(0.0f) && std::isfinite(v.tangent.x) && std::isfinite(v.tangent.y) &&
+                       std::isfinite(v.tangent.z) && std::isfinite(v.tangent.w);
+            });
+        };
+        check(hasZeroTangents(mesh_utils::loadOBJData((fixtureDirectory / "missing_uv.obj").string())),
+              "missing UV coordinates use the documented zero tangent fallback");
+        check(hasZeroTangents(mesh_utils::loadOBJData((fixtureDirectory / "degenerate_uv.obj").string())),
+              "degenerate UV triangles avoid division by zero and use the zero tangent fallback");
+        check(hasZeroTangents(mesh_utils::loadOBJData((fixtureDirectory / "missing_normal.obj").string())),
+              "missing normals do not produce an invented tangent frame");
+    }
+    std::filesystem::remove_all(fixtureDirectory, filesystemError);
+
+    if (!cube.vertices.empty() && !cube.elements.empty()) {
+        Mesh gpuMesh(cube.vertices, cube.elements);
+        glBindVertexArray(gpuMesh.getVertexArrayId());
+        GLint enabled = 0, size = 0, type = 0, stride = 0;
+        for (GLuint location = attrib::POSITION; location <= attrib::TANGENT; ++location) {
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+            const GLint expectedSize = location == attrib::COLOR ? 4 :
+                                       location == attrib::TEX_COORD ? 2 :
+                                       location == attrib::TANGENT ? 4 : 3;
+            const GLint expectedType = location == attrib::COLOR ? GL_UNSIGNED_BYTE : GL_FLOAT;
+            check(enabled == GL_TRUE && size == expectedSize && type == expectedType &&
+                  stride == static_cast<GLint>(sizeof(Vertex)),
+                  "VAO enables the vertex attribute layout at location " + std::to_string(location));
+        }
+        void* tangentOffset = nullptr;
+        glGetVertexAttribPointerv(attrib::TANGENT, GL_VERTEX_ATTRIB_ARRAY_POINTER, &tangentOffset);
+        check(tangentOffset == reinterpret_cast<void*>(offsetof(Vertex, tangent)),
+              "tangent attribute points at the tangent member in the interleaved vertex buffer");
+        glBindVertexArray(0);
+    }
+}
+
 static const json SHADERS = json::parse(R"({
     "tinted":   { "vs": "assets/shaders/tinted.vert",   "fs": "assets/shaders/tinted.frag" },
     "textured": { "vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag" }
 })");
+
+class ProbeUniformMaterial final : public Material {
+public:
+    glm::vec4 probeTint{0.25f, 0.5f, 0.75f, 1.0f};
+
+    void setup() const override {
+        Material::setup();
+        shader->set("tint", probeTint);
+    }
+};
 
 static void testMaterials() {
     std::printf("\n---- tasks 32-35: materials ----\n");
@@ -221,17 +356,43 @@ static void testMaterials() {
     auto* red = dynamic_cast<TintedMaterial*>(AssetLoader<Material>::get("red"));
     check(red && !dynamic_cast<TexturedMaterial*>(red) && red->tint == glm::vec4(1, 0, 0, 1) && !red->transparent,
           "\"tinted\" creates a TintedMaterial with its tint");
+    if (red) {
+        Material* materialInterface = red;
+        materialInterface->setup();
+        GLfloat uploadedTint[4] = {};
+        glGetUniformfv(red->shader->getOpenGLName(), red->shader->getUniformLocation("tint"), uploadedTint);
+        check(uploadedTint[0] == 1.0f && uploadedTint[1] == 0.0f && uploadedTint[2] == 0.0f &&
+              uploadedTint[3] == 1.0f,
+              "TintedMaterial supplies its shader uniform through the polymorphic Material setup interface");
+
+        ProbeUniformMaterial probe;
+        probe.shader = red->shader;
+        Material* extensibleInterface = &probe;
+        extensibleInterface->setup();
+        glGetUniformfv(red->shader->getOpenGLName(), red->shader->getUniformLocation("tint"), uploadedTint);
+        check(std::abs(uploadedTint[0] - probe.probeTint.r) < 1e-6f &&
+              std::abs(uploadedTint[1] - probe.probeTint.g) < 1e-6f &&
+              std::abs(uploadedTint[2] - probe.probeTint.b) < 1e-6f &&
+              std::abs(uploadedTint[3] - probe.probeTint.a) < 1e-6f,
+              "a future Material subclass can provide its own shader uniforms without renderer changes");
+    }
     auto* glass = dynamic_cast<TexturedMaterial*>(AssetLoader<Material>::get("glass"));
     check(glass && glass->texture == AssetLoader<Texture2D>::get("checker") && glass->sampler == AssetLoader<Sampler>::get("default") &&
           glass->alphaThreshold == 0.5f && glass->transparent && glass->pipelineState.blending.enabled && !glass->pipelineState.depthMask,
           "\"textured\" creates a TexturedMaterial with texture, sampler, alphaThreshold, transparent, pipeline state");
 
-    glass->setup();
+    Material* glassInterface = glass;
+    glassInterface->setup();
     GLint unit0 = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &unit0);
+    GLint textureUnit = -1;
+    GLfloat alphaThreshold = -1.0f;
+    glGetUniformiv(glass->shader->getOpenGLName(), glass->shader->getUniformLocation("tex"), &textureUnit);
+    glGetUniformfv(glass->shader->getOpenGLName(), glass->shader->getUniformLocation("alphaThreshold"), &alphaThreshold);
     check(getInt(GL_CURRENT_PROGRAM) == GLint(glass->shader->getOpenGLName()) &&
-          unit0 == GLint(glass->texture->getOpenGLName()) && glIsEnabled(GL_BLEND),
-          "setup() uses the shader, binds the texture and applies the pipeline state");
+          unit0 == GLint(glass->texture->getOpenGLName()) && textureUnit == 0 && alphaThreshold == 0.5f &&
+          glIsEnabled(GL_BLEND),
+          "TexturedMaterial supplies texture, sampler and alpha uniforms through Material setup");
 
     check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "type": "metal", "shader": "tinted" })"), "m"); },
                      "Unknown material type 'metal' in material 'm'. Known types: textured, tinted"),
@@ -1102,6 +1263,7 @@ int main(int argc, char** argv) {
     try {
         testPipelineStateJson();
         testPipelineStateSetup();
+        testMeshTangentData();
         testMaterials();
         testSorting(app);
         testBlendResult(app);

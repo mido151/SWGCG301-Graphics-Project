@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <initializer_list>
 #include <map>
 #include <tuple>
 
@@ -15,7 +16,103 @@
 
 namespace our::mesh_utils {
 
-    Mesh* loadOBJ(const std::string& filePath) {
+    namespace {
+        constexpr float TANGENT_EPSILON = 1e-8f;
+
+        bool finite(const glm::vec2& value) {
+            return std::isfinite(value.x) && std::isfinite(value.y);
+        }
+
+        bool finite(const glm::vec3& value) {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        }
+
+        struct TangentAccumulation {
+            glm::vec3 tangent{0.0f};
+            glm::vec3 bitangent{0.0f};
+        };
+
+        void computeTangents(std::vector<Vertex>& vertices, const std::vector<GLuint>& elements,
+                             const std::vector<bool>& hasTexCoords, const std::vector<bool>& hasNormals) {
+            std::vector<TangentAccumulation> accumulated(vertices.size());
+
+            // Tinyobjloader triangulates faces, so every complete group of three indices is a triangle.
+            // Triangles without UVs, normals, finite inputs, or a usable UV determinant cannot define
+            // a reliable tangent frame and are skipped rather than assigned invented directions.
+            for (size_t triangle = 0; triangle + 2 < elements.size(); triangle += 3) {
+                const GLuint i0 = elements[triangle + 0];
+                const GLuint i1 = elements[triangle + 1];
+                const GLuint i2 = elements[triangle + 2];
+                if (i0 >= vertices.size() || i1 >= vertices.size() || i2 >= vertices.size() ||
+                    i0 >= hasTexCoords.size() || i1 >= hasTexCoords.size() || i2 >= hasTexCoords.size() ||
+                    i0 >= hasNormals.size() || i1 >= hasNormals.size() || i2 >= hasNormals.size() ||
+                    !hasTexCoords[i0] || !hasTexCoords[i1] || !hasTexCoords[i2] ||
+                    !hasNormals[i0] || !hasNormals[i1] || !hasNormals[i2]) {
+                    continue;
+                }
+
+                const Vertex& v0 = vertices[i0];
+                const Vertex& v1 = vertices[i1];
+                const Vertex& v2 = vertices[i2];
+                if (!finite(v0.position) || !finite(v1.position) || !finite(v2.position) ||
+                    !finite(v0.texCoord) || !finite(v1.texCoord) || !finite(v2.texCoord) ||
+                    !finite(v0.normal) || !finite(v1.normal) || !finite(v2.normal)) {
+                    continue;
+                }
+
+                const glm::vec3 edge1 = v1.position - v0.position;
+                const glm::vec3 edge2 = v2.position - v0.position;
+                const glm::vec2 uv1 = v1.texCoord - v0.texCoord;
+                const glm::vec2 uv2 = v2.texCoord - v0.texCoord;
+                const float determinant = uv1.x * uv2.y - uv1.y * uv2.x;
+                if (!std::isfinite(determinant) || std::abs(determinant) <= TANGENT_EPSILON) continue;
+
+                const float reciprocal = 1.0f / determinant;
+                const glm::vec3 tangent = (edge1 * uv2.y - edge2 * uv1.y) * reciprocal;
+                const glm::vec3 bitangent = (edge2 * uv1.x - edge1 * uv2.x) * reciprocal;
+                if (!finite(tangent) || !finite(bitangent) ||
+                    glm::dot(tangent, tangent) <= TANGENT_EPSILON ||
+                    glm::dot(bitangent, bitangent) <= TANGENT_EPSILON) {
+                    continue;
+                }
+
+                for (GLuint index : {i0, i1, i2}) {
+                    accumulated[index].tangent += tangent;
+                    accumulated[index].bitangent += bitangent;
+                }
+            }
+
+            // Gram-Schmidt makes each usable tangent unit length and perpendicular to its normal.
+            // A zero vec4 is the explicit fallback for vertices lacking a valid tangent frame.
+            for (size_t i = 0; i < vertices.size(); ++i) {
+                vertices[i].tangent = glm::vec4(0.0f);
+                if (i >= hasNormals.size() || !hasNormals[i] || !finite(vertices[i].normal) ||
+                    !finite(accumulated[i].tangent) || !finite(accumulated[i].bitangent)) {
+                    continue;
+                }
+
+                const float normalLength2 = glm::dot(vertices[i].normal, vertices[i].normal);
+                if (!std::isfinite(normalLength2) || normalLength2 <= TANGENT_EPSILON) continue;
+                const glm::vec3 normal = vertices[i].normal / std::sqrt(normalLength2);
+                glm::vec3 tangent = accumulated[i].tangent - normal * glm::dot(normal, accumulated[i].tangent);
+                const float tangentLength2 = glm::dot(tangent, tangent);
+                if (!finite(tangent) || !std::isfinite(tangentLength2) || tangentLength2 <= TANGENT_EPSILON) continue;
+                tangent /= std::sqrt(tangentLength2);
+
+                const float orientation = glm::dot(glm::cross(normal, tangent), accumulated[i].bitangent);
+                if (!std::isfinite(orientation) || std::abs(orientation) <= TANGENT_EPSILON) continue;
+                vertices[i].tangent = glm::vec4(tangent, orientation < 0.0f ? -1.0f : 1.0f);
+            }
+        }
+
+        void computeTangents(std::vector<Vertex>& vertices, const std::vector<GLuint>& elements) {
+            std::vector<bool> hasTexCoords(vertices.size(), true);
+            std::vector<bool> hasNormals(vertices.size(), true);
+            computeTangents(vertices, elements, hasTexCoords, hasNormals);
+        }
+    }
+
+    OBJMeshData loadOBJData(const std::string& filePath) {
         if (!std::filesystem::exists(filePath)) {
             fail("Missing model file: '" + filePath + "'. Working directory is: " +
                  std::filesystem::current_path().string());
@@ -32,8 +129,9 @@ namespace our::mesh_utils {
             warn("OBJ '" + filePath + "': " + warning);
         }
 
-        std::vector<Vertex> vertices;
-        std::vector<GLuint> elements;
+        OBJMeshData data;
+        std::vector<bool> hasTexCoords;
+        std::vector<bool> hasNormals;
 
         // In an OBJ file, a face corner is "position index / uv index / normal index".
         // The same corner is shared by several triangles, so we keep a map from that index
@@ -44,7 +142,7 @@ namespace our::mesh_utils {
             for (const auto& index : shape.mesh.indices) {   // tinyobj already split faces into triangles
                 auto key = std::make_tuple(index.vertex_index, index.texcoord_index, index.normal_index);
                 auto it = seen.find(key);
-                if (it != seen.end()) { elements.push_back(it->second); continue; }
+                if (it != seen.end()) { data.elements.push_back(it->second); continue; }
 
                 Vertex v{};
                 v.position = {attrib.vertices[3 * index.vertex_index + 0],
@@ -65,15 +163,23 @@ namespace our::mesh_utils {
                                 attrib.normals[3 * index.normal_index + 2]};
                 }
 
-                GLuint newIndex = static_cast<GLuint>(vertices.size());
-                vertices.push_back(v);
+                GLuint newIndex = static_cast<GLuint>(data.vertices.size());
+                data.vertices.push_back(v);
+                hasTexCoords.push_back(index.texcoord_index >= 0);
+                hasNormals.push_back(index.normal_index >= 0);
                 seen[key] = newIndex;
-                elements.push_back(newIndex);
+                data.elements.push_back(newIndex);
             }
         }
 
-        if (elements.empty()) fail("OBJ '" + filePath + "' has no triangles.");
-        return new Mesh(vertices, elements);
+        if (data.elements.empty()) fail("OBJ '" + filePath + "' has no triangles.");
+        computeTangents(data.vertices, data.elements, hasTexCoords, hasNormals);
+        return data;
+    }
+
+    Mesh* loadOBJ(const std::string& filePath) {
+        OBJMeshData data = loadOBJData(filePath);
+        return new Mesh(data.vertices, data.elements);
     }
 
     Mesh* sphere(int segments, int rings) {
@@ -102,6 +208,7 @@ namespace our::mesh_utils {
                 elements.insert(elements.end(), {a, b, d, a, d, c});
             }
         }
+        computeTangents(vertices, elements);
         return new Mesh(vertices, elements);
     }
 
@@ -113,7 +220,9 @@ namespace our::mesh_utils {
             {{0.5f, 0, -0.5f},  {255, 255, 255, 255}, {uvScale, uvScale}, up},
             {{-0.5f, 0, -0.5f}, {255, 255, 255, 255}, {0, uvScale},       up},
         };
-        return new Mesh(vertices, {0, 1, 2, 0, 2, 3});
+        std::vector<GLuint> elements = {0, 1, 2, 0, 2, 3};
+        computeTangents(vertices, elements);
+        return new Mesh(vertices, elements);
     }
 
     Mesh* deserialize(const nlohmann::json& data, const std::string& assetName) {
