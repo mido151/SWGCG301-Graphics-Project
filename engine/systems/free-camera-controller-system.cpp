@@ -34,6 +34,7 @@ namespace our {
             }
 
             glm::quat orientation(1.0f, 0.0f, 0.0f, 0.0f);
+            // Compose ancestors from root to leaf to recover the camera's parent world orientation.
             for (auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) {
                 orientation = orientation * localOrientation((*it)->localTransform);
             }
@@ -138,6 +139,7 @@ namespace our {
             pitchDegrees - deltaPixels.y * sensitivity * radiansToDegrees, -89.0f, 89.0f);
         if (!std::isfinite(newYawDegrees) || !std::isfinite(newPitchDegrees)) return false;
 
+        // Mouse look is defined in world yaw/pitch, then converted back to local space for a parented camera.
         const glm::quat worldOrientation =
             glm::angleAxis(glm::radians(newYawDegrees), glm::vec3(0.0f, 1.0f, 0.0f)) *
             glm::angleAxis(glm::radians(newPitchDegrees), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -177,6 +179,7 @@ namespace our {
 
         glm::vec3 localDisplacement = worldDisplacement;
         if (entity.parent != nullptr) {
+            // Transform only the displacement (w=0), removing parent translation while undoing its rotation/scale.
             const glm::mat4 parentWorld = entity.parent->getLocalToWorldMatrix();
             const float determinant = glm::determinant(parentWorld);
             if (!std::isfinite(determinant) || std::abs(determinant) <= 1e-8f) return false;

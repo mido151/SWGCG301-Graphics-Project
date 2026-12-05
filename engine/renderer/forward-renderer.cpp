@@ -318,6 +318,7 @@ namespace our {
             loadedPostprocessFragmentShader = fragmentShaderPath;
         }
 
+        // Restore tracked GL state after both the offscreen scene pass and final presentation pass.
         RenderStateGuard restoreState;
         sceneFramebuffer->bind();
         glViewport(0, 0, width, height);
@@ -336,6 +337,7 @@ namespace our {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, sceneFramebuffer->getColorTextureId());
         postprocessShader->set("uSceneTexture", 0);
+        // A disabled effect uses the same presentation pass with zero strength, leaving scene color unchanged.
         postprocessShader->set("uVignetteStrength", postprocessSettings.enabled
             ? postprocessSettings.vignetteStrength : 0.0f);
         postprocessShader->set("uVignetteRadius", postprocessSettings.vignetteRadius);

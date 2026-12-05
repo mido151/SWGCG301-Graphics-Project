@@ -72,6 +72,7 @@ namespace our {
             fail("Camera view matrix requested before the Camera component was attached to an Entity.");
         }
 
+        // Invert the full hierarchy transform so a camera child inherits its parents' motion.
         const glm::mat4 cameraWorld = owner->getLocalToWorldMatrix();
         const float determinant = glm::determinant(cameraWorld);
         if (!std::isfinite(determinant) || std::abs(determinant) <= 1e-8f) {
@@ -81,6 +82,7 @@ namespace our {
     }
 
     glm::mat4 CameraComponent::getProjectionMatrix(glm::ivec2 viewportSize) const {
+        // Use framebuffer pixel dimensions; minimized/invalid sizes fall back to a safe square view.
         const float aspectRatio = viewportSize.x > 0 && viewportSize.y > 0
             ? static_cast<float>(viewportSize.x) / static_cast<float>(viewportSize.y)
             : 1.0f;
@@ -94,6 +96,7 @@ namespace our {
         }
 
         if (cameraType == CameraType::Orthographic) {
+            // Keep the configured vertical span fixed and derive horizontal span from the viewport.
             const float halfHeight = orthoHeight * 0.5f;
             const float halfWidth = halfHeight * aspectRatio;
             return glm::ortho(-halfWidth, halfWidth, -halfHeight, halfHeight, nearPlane, farPlane);
@@ -101,6 +104,7 @@ namespace our {
         if (cameraType != CameraType::Perspective) {
             fail("Camera type is invalid; expected Perspective or Orthographic.");
         }
+        // Scene FOV is authored in degrees while GLM expects radians.
         return glm::perspective(glm::radians(fovY), aspectRatio, nearPlane, farPlane);
     }
 
@@ -109,6 +113,7 @@ namespace our {
     }
 
     glm::mat4 CameraComponent::getViewProjectionMatrix(float aspectRatio) const {
+        // Column-vector transforms apply view first, then projection.
         return getProjectionMatrix(aspectRatio) * getViewMatrix();
     }
 

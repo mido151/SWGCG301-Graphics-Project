@@ -28,7 +28,9 @@ namespace our {
         if (!movement || !std::isfinite(deltaTime) || deltaTime <= 0.0f ||
             !finiteVector(movement->linearVelocity) || !finiteVector(movement->angularVelocity)) return false;
 
+        // Velocities are local-space rates; parent transforms then carry this entity through the hierarchy.
         entity.localTransform.position += movement->linearVelocity * deltaTime;
+        // Integrate degrees/second as radians because Transform stores Euler angles in radians.
         entity.localTransform.rotation += glm::radians(movement->angularVelocity) * deltaTime;
         return true;
     }

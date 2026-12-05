@@ -101,6 +101,7 @@ namespace our::mesh_utils {
 
                 const float orientation = glm::dot(glm::cross(normal, tangent), accumulated[i].bitangent);
                 if (!std::isfinite(orientation) || std::abs(orientation) <= TANGENT_EPSILON) continue;
+                // The sign records whether the UV mapping flips the bitangent relative to cross(N, T).
                 vertices[i].tangent = glm::vec4(tangent, orientation < 0.0f ? -1.0f : 1.0f);
             }
         }

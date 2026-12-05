@@ -41,6 +41,7 @@ bool Framebuffer::resize(GLsizei width, GLsizei height) {
     GLint previousReadFramebuffer = 0;
     GLint previousTexture = 0;
     GLint previousRenderbuffer = 0;
+    // Resizing temporarily binds these objects; preserve the caller's OpenGL state around allocation.
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDrawFramebuffer);
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousReadFramebuffer);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
@@ -63,6 +64,7 @@ bool Framebuffer::resize(GLsizei width, GLsizei height) {
 
     glBindFramebuffer(GL_FRAMEBUFFER, framebufferId_);
 
+    // Reallocate storage on the existing attachment names so resizing does not create duplicate GPU objects.
     glBindTexture(GL_TEXTURE_2D, colorTextureId_);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -101,6 +103,7 @@ bool Framebuffer::resize(GLsizei width, GLsizei height) {
     width_ = width;
     height_ = height;
 
+    // Restore separate read/draw bindings, plus texture and renderbuffer bindings, before returning.
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previousDrawFramebuffer));
     glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previousReadFramebuffer));
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
