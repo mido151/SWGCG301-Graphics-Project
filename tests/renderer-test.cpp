@@ -672,6 +672,92 @@ static void testHierarchyScene(Application& app, GLFWwindow* window) {
     clearAllAssets();
 }
 
+static void testSkyPostprocessScene(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 75: sky and vignette scene ----\n");
+    const json scene = loadJsonFile("assets/scenes/test-sky-postprocess.json");
+    const auto& rendererConfig = scene.at("renderer");
+    check(rendererConfig.contains("sky") && rendererConfig.at("sky").at("texture") == "night_sky" &&
+          rendererConfig.at("sky").at("sampler") == "sky",
+          "scene enables the existing night sky texture and sampler");
+    const auto& postprocess = rendererConfig.at("postprocess");
+    const auto& uniforms = postprocess.at("uniforms");
+    check(postprocess.at("enabled").get<bool>() && postprocess.at("fs") == "shaders/postprocess.frag" &&
+          std::abs(uniforms.at("uVignetteStrength").get<float>() - 0.8f) < 1e-6f &&
+          std::abs(uniforms.at("uVignetteRadius").get<float>() - 0.35f) < 1e-6f &&
+          std::abs(uniforms.at("uVignetteSoftness").get<float>() - 0.4f) < 1e-6f,
+          "scene enables the existing vignette shader with its configured parameters");
+
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+    check(world.findByName("test island ground") && world.findByName("left crystal") &&
+          world.findByName("center crystal") && world.findByName("right crystal"),
+          "scene loads the ground and all three foreground crystals");
+
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    const auto captureBackBuffer = [&]() {
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        return pixels;
+    };
+    check(renderer.renderToWindow(world, window), "sky scene renders with vignette enabled");
+    const std::vector<unsigned char> vignettePixels = captureBackBuffer();
+
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    bool skyPixelsVisible = false;
+    if (target && target->isComplete()) {
+        std::vector<unsigned char> scenePixels(static_cast<size_t>(width) * height * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, scenePixels.data());
+        int differingTopPixels = 0;
+        for (int y = height / 2; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const size_t offset = (static_cast<size_t>(y) * width + x) * 4;
+                if (std::abs(static_cast<int>(scenePixels[offset]) - 6) > 8 ||
+                    std::abs(static_cast<int>(scenePixels[offset + 1]) - 10) > 8 ||
+                    std::abs(static_cast<int>(scenePixels[offset + 2]) - 23) > 8) {
+                    ++differingTopPixels;
+                }
+            }
+        }
+        skyPixelsVisible = differingTopPixels > 100;
+    }
+    check(skyPixelsVisible, "night sky contributes visible pixels behind the foreground scene");
+
+    json withoutVignette = scene;
+    withoutVignette["renderer"]["postprocess"]["enabled"] = false;
+    renderer.onSceneLoaded(app, withoutVignette);
+    check(renderer.renderToWindow(world, window), "same sky scene renders with vignette disabled");
+    const std::vector<unsigned char> plainPixels = captureBackBuffer();
+    int darkenedChannels = 0;
+    bool onlyDarkened = true;
+    for (size_t i = 0; i < vignettePixels.size(); i += 4) {
+        for (size_t channel = 0; channel < 3; ++channel) {
+            const int withEffect = vignettePixels[i + channel];
+            const int withoutEffect = plainPixels[i + channel];
+            if (withEffect < withoutEffect) ++darkenedChannels;
+            if (withEffect > withoutEffect + 1) onlyDarkened = false;
+        }
+    }
+    check(onlyDarkened && darkenedChannels > 100,
+          "vignette darkens the final presentation while disabling it restores the unmodified scene");
+    const size_t centerOffset = (static_cast<size_t>(height / 2) * width + width / 2) * 4;
+    bool centerUnchanged = true;
+    for (size_t channel = 0; channel < 3; ++channel) {
+        centerUnchanged = centerUnchanged &&
+            std::abs(static_cast<int>(vignettePixels[centerOffset + channel]) - plainPixels[centerOffset + channel]) <= 1;
+    }
+    check(centerUnchanged, "vignette leaves the image center unchanged");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
 static void testAspect() {
     std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
     World world;
@@ -717,6 +803,7 @@ int main(int argc, char** argv) {
         testFramebufferPresentation(app, window);
         testBasicMaterialScene(app, window);
         testHierarchyScene(app, window);
+        testSkyPostprocessScene(app, window);
         testAspect();
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());

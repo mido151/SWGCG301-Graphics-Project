@@ -1,0 +1,112 @@
+{
+    "assets": {
+        "shaders": {
+            "textured": {
+                "vs": "assets/shaders/textured.vert",
+                "fs": "assets/shaders/textured.frag"
+            }
+        },
+        "textures": {
+            "crystal": "assets/textures/crystal.png",
+            "ground": "assets/textures/ground.png",
+            "night_sky": "assets/textures/night_sky.png"
+        },
+        "samplers": {
+            "default": {
+                "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR",
+                "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT",
+                "WRAP_T": "GL_REPEAT",
+                "MAX_ANISOTROPY": 16
+            },
+            "sky": {
+                "MIN_FILTER": "GL_LINEAR",
+                "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT",
+                "WRAP_T": "GL_CLAMP_TO_EDGE"
+            }
+        },
+        "meshes": {
+            "crystal": "assets/models/crystal.obj",
+            "ground": { "type": "plane", "uvScale": 8 }
+        },
+        "materials": {
+            "ground": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "ground",
+                "sampler": "default",
+                "pipelineState": {
+                    "faceCulling": { "enabled": true },
+                    "depthTesting": { "enabled": true }
+                }
+            },
+            "crystal": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "crystal",
+                "sampler": "default",
+                "pipelineState": {
+                    "faceCulling": { "enabled": true },
+                    "depthTesting": { "enabled": true }
+                }
+            }
+        }
+    },
+    "world": [
+        {
+            "name": "sky and vignette camera",
+            "position": [0.0, 2.8, 8.0],
+            "rotation": [-12.0, 0.0, 0.0],
+            "components": [
+                { "type": "Camera", "cameraType": "perspective", "fovY": 58.0, "near": 0.1, "far": 100.0 }
+            ]
+        },
+        {
+            "name": "test island ground",
+            "position": [0.0, -0.05, 0.0],
+            "scale": [16.0, 1.0, 16.0],
+            "components": [
+                { "type": "Mesh Renderer", "mesh": "ground", "material": "ground" }
+            ]
+        },
+        {
+            "name": "left crystal",
+            "position": [-2.4, 0.0, 0.0],
+            "scale": [1.6, 1.8, 1.6],
+            "components": [
+                { "type": "Mesh Renderer", "mesh": "crystal", "material": "crystal" }
+            ]
+        },
+        {
+            "name": "center crystal",
+            "position": [0.0, 0.0, -1.0],
+            "scale": [1.9, 2.2, 1.9],
+            "rotation": [0.0, 25.0, 0.0],
+            "components": [
+                { "type": "Mesh Renderer", "mesh": "crystal", "material": "crystal" }
+            ]
+        },
+        {
+            "name": "right crystal",
+            "position": [2.4, 0.0, 0.0],
+            "scale": [1.6, 1.8, 1.6],
+            "components": [
+                { "type": "Mesh Renderer", "mesh": "crystal", "material": "crystal" }
+            ]
+        }
+    ],
+    "renderer": {
+        "clearColor": [0.025, 0.04, 0.09, 1.0],
+        "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1.0, 1.0, 1.0, 1.0] },
+        "postprocess": {
+            "enabled": true,
+            "fs": "shaders/postprocess.frag",
+            "uniforms": {
+                "uVignetteStrength": 0.8,
+                "uVignetteRadius": 0.35,
+                "uVignetteSoftness": 0.4
+            }
+        }
+    }
+}
