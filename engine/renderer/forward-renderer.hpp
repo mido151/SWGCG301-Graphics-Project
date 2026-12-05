@@ -29,6 +29,7 @@
 // ---------------------------------------------------------------------------------------------
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -64,10 +65,20 @@ namespace our {
     void sortTransparent(std::vector<RenderCommand>& commands);
 
     class ForwardRenderer : public System {
+        struct PostProcessSettings {
+            bool enabled = false;
+            float vignetteStrength = 0.0f;
+            float vignetteRadius = 0.45f;
+            float vignetteSoftness = 0.35f;
+            std::string fragmentShaderPath = "shaders/postprocess.frag";
+        };
+
         std::unique_ptr<SkyRenderer> sky;          // null = no sky in this scene
         std::unique_ptr<::Framebuffer> sceneFramebuffer;
         std::unique_ptr<::FullscreenTriangle> fullscreenTriangle;
         std::unique_ptr<ShaderProgram> postprocessShader;
+        std::string loadedPostprocessFragmentShader;
+        PostProcessSettings postprocessSettings;
         glm::vec4 clearColor = {0.05f, 0.07f, 0.15f, 1.0f};
         bool warnedNoCamera = false;
 

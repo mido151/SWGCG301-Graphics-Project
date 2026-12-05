@@ -167,7 +167,8 @@ Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoa
     "clearColor": [0.05, 0.07, 0.15, 1],
     "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] },
     "postprocess": {
-        "fs": "assets/shaders/postprocess/vignette.frag",
+        "enabled": true,
+        "fs": "shaders/postprocess.frag",
         "uniforms": { "uVignetteStrength": 0.6, "uVignetteRadius": 0.45, "uVignetteSoftness": 0.35 }
     }
 }
@@ -177,7 +178,7 @@ Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoa
 |---|---|---|
 | `clearColor` | Rahma (ForwardRenderer) | **Done**. Default `[0.05, 0.07, 0.15, 1]` |
 | `sky` | Nour (the SkyRenderer reads it) | **Done**: `SkyRenderer(json)`, created by the ForwardRenderer |
-| `postprocess` | Hesham (tasks 56 and 57) + Mohamed (task 69) | Planned. Leaving it out means no post-processing. |
+| `postprocess` | Hesham (tasks 56 and 57) + Mohamed (task 69) | **Done**. Leaving it out means no post-processing. `enabled` defaults to `true` when the object is present; strength defaults to `0` and radius/softness to `0.45`/`0.35`. |
 
 ---
 

@@ -411,6 +411,69 @@ static void testFramebufferPresentation(Application& app, GLFWwindow* window) {
               "fullscreen presentation copies rendered mesh color to the window back buffer");
     }
 
+    const auto readPresentedPixel = [](int x, int y) {
+        unsigned char pixel[4] = {};
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        return glm::ivec4(pixel[0], pixel[1], pixel[2], pixel[3]);
+    };
+    check(closeColor(readPresentedPixel(0, 0), {255, 0, 0}),
+          "scene without post-process configuration is presented unchanged");
+
+    renderer.onSceneLoaded(app, json{{"renderer", {{"postprocess", {{"enabled", false}}}}}});
+    check(renderer.renderToWindow(world, window) &&
+          closeColor(readPresentedPixel(width / 2, height / 2), {255, 0, 0}) &&
+          closeColor(readPresentedPixel(0, 0), {255, 0, 0}),
+          "disabled vignette presents both center and edges unchanged");
+
+    const json vignetteConfig = json::parse(R"({
+        "renderer": {
+            "postprocess": {
+                "enabled": true,
+                "fs": "shaders/postprocess.frag",
+                "uniforms": {
+                    "uVignetteStrength": 1.0,
+                    "uVignetteRadius": 0.2,
+                    "uVignetteSoftness": 0.1
+                }
+            }
+        }
+    })");
+    renderer.onSceneLoaded(app, vignetteConfig);
+    check(renderer.renderToWindow(world, window) &&
+          closeColor(readPresentedPixel(width / 2, height / 2), {255, 0, 0}) &&
+          closeColor(readPresentedPixel(0, 0), {0, 0, 0}),
+          "enabled vignette uses its configured strength, radius and softness uniforms");
+
+    const json zeroStrengthConfig = json::parse(R"({
+        "renderer": {
+            "postprocess": {
+                "enabled": true,
+                "uniforms": {
+                    "uVignetteStrength": 0.0,
+                    "uVignetteRadius": 0.2,
+                    "uVignetteSoftness": 0.1
+                }
+            }
+        }
+    })");
+    renderer.onSceneLoaded(app, zeroStrengthConfig);
+    check(renderer.renderToWindow(world, window) &&
+          closeColor(readPresentedPixel(0, 0), {255, 0, 0}),
+          "zero vignette strength produces an unchanged image");
+
+    bool invalidPostprocessRejected = false;
+    try {
+        renderer.onSceneLoaded(app, json::parse(R"({
+            "renderer": { "postprocess": { "enabled": true,
+                "uniforms": { "uVignetteStrength": "dark" } } }
+        })"));
+    } catch (const EngineError&) {
+        invalidPostprocessRejected = true;
+    }
+    check(invalidPostprocessRejected, "invalid post-process uniform types are rejected safely");
+
     glfwSetWindowSize(window, 96, 48);
     glfwPollEvents();
     check(renderer.renderToWindow(world, window), "renderer succeeds after a window resize");

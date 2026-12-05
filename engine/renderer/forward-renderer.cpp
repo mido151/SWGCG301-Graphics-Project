@@ -1,6 +1,7 @@
 #include "forward-renderer.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
@@ -21,6 +22,19 @@
 namespace our {
 
     namespace {
+        float readPostprocessUniform(const nlohmann::json& uniforms, const char* name, float fallback) {
+            if (!uniforms.contains(name)) return fallback;
+            const auto& value = uniforms.at(name);
+            if (!value.is_number()) {
+                fail(std::string("Post-process uniform '") + name + "' must be a number. Got: " + value.dump());
+            }
+            const float result = value.get<float>();
+            if (!std::isfinite(result)) {
+                fail(std::string("Post-process uniform '") + name + "' must be finite.");
+            }
+            return result;
+        }
+
         class RenderStateGuard {
             GLint drawFramebuffer = 0;
             GLint readFramebuffer = 0;
@@ -134,6 +148,7 @@ namespace our {
         warnedNoCamera = false;
         sky.reset();
         clearColor = {0.05f, 0.07f, 0.15f, 1.0f};
+        postprocessSettings = PostProcessSettings{};
         if (!sceneData.contains("renderer")) return;
 
         const auto& config = sceneData["renderer"];
@@ -143,6 +158,54 @@ namespace our {
             clearColor = {c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>()};
         }
         if (config.contains("sky")) sky = std::make_unique<SkyRenderer>(config["sky"]);   // Nour (tasks 49-52)
+        if (config.contains("postprocess")) {
+            const auto& postprocess = config["postprocess"];
+            if (!postprocess.is_object()) {
+                fail("'postprocess' in 'renderer' must be an object containing effect settings.");
+            }
+
+            postprocessSettings.enabled = true; // Existing configs with fs/uniforms imply enabled.
+            if (postprocess.contains("enabled")) {
+                if (!postprocess["enabled"].is_boolean()) {
+                    fail("'enabled' in 'renderer.postprocess' must be true or false.");
+                }
+                postprocessSettings.enabled = postprocess["enabled"].get<bool>();
+            }
+            if (postprocess.contains("fs")) {
+                if (!postprocess["fs"].is_string() || postprocess["fs"].get<std::string>().empty()) {
+                    fail("'fs' in 'renderer.postprocess' must be a non-empty fragment shader path.");
+                }
+                postprocessSettings.fragmentShaderPath = postprocess["fs"].get<std::string>();
+            }
+            if (postprocess.contains("uniforms")) {
+                const auto& uniforms = postprocess["uniforms"];
+                if (!uniforms.is_object()) {
+                    fail("'uniforms' in 'renderer.postprocess' must be an object.");
+                }
+                for (auto it = uniforms.begin(); it != uniforms.end(); ++it) {
+                    if (it.key() != "uVignetteStrength" && it.key() != "uVignetteRadius" &&
+                        it.key() != "uVignetteSoftness") {
+                        fail("Unsupported post-process uniform '" + it.key() +
+                             "'. Supported uniforms: uVignetteStrength, uVignetteRadius, uVignetteSoftness.");
+                    }
+                }
+                postprocessSettings.vignetteStrength = readPostprocessUniform(
+                    uniforms, "uVignetteStrength", postprocessSettings.vignetteStrength);
+                postprocessSettings.vignetteRadius = readPostprocessUniform(
+                    uniforms, "uVignetteRadius", postprocessSettings.vignetteRadius);
+                postprocessSettings.vignetteSoftness = readPostprocessUniform(
+                    uniforms, "uVignetteSoftness", postprocessSettings.vignetteSoftness);
+            }
+            if (postprocessSettings.vignetteStrength < 0.0f || postprocessSettings.vignetteStrength > 1.0f) {
+                fail("'uVignetteStrength' in 'renderer.postprocess.uniforms' must be between 0 and 1.");
+            }
+            if (postprocessSettings.vignetteRadius < 0.0f) {
+                fail("'uVignetteRadius' in 'renderer.postprocess.uniforms' cannot be negative.");
+            }
+            if (postprocessSettings.vignetteSoftness <= 0.0f) {
+                fail("'uVignetteSoftness' in 'renderer.postprocess.uniforms' must be positive.");
+            }
+        }
     }
 
     void ForwardRenderer::onSceneUnloaded(Application& app) {
@@ -244,12 +307,15 @@ namespace our {
         if (!fullscreenTriangle) fullscreenTriangle = std::make_unique<::FullscreenTriangle>();
         if (!fullscreenTriangle->init()) fail("Failed to initialize the post-process fullscreen triangle.");
 
-        if (!postprocessShader) {
+        const std::string fragmentShaderPath = postprocessSettings.enabled
+            ? postprocessSettings.fragmentShaderPath : "shaders/postprocess.frag";
+        if (!postprocessShader || loadedPostprocessFragmentShader != fragmentShaderPath) {
             auto shader = std::make_unique<ShaderProgram>();
             shader->attach("shaders/postprocess.vert", GL_VERTEX_SHADER);
-            shader->attach("shaders/postprocess.frag", GL_FRAGMENT_SHADER);
+            shader->attach(fragmentShaderPath, GL_FRAGMENT_SHADER);
             shader->link();
             postprocessShader = std::move(shader);
+            loadedPostprocessFragmentShader = fragmentShaderPath;
         }
 
         RenderStateGuard restoreState;
@@ -270,9 +336,10 @@ namespace our {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, sceneFramebuffer->getColorTextureId());
         postprocessShader->set("uSceneTexture", 0);
-        postprocessShader->set("uVignetteStrength", 0.0f); // Task 57 adds scene-configurable effects.
-        postprocessShader->set("uVignetteRadius", 0.45f);
-        postprocessShader->set("uVignetteSoftness", 0.35f);
+        postprocessShader->set("uVignetteStrength", postprocessSettings.enabled
+            ? postprocessSettings.vignetteStrength : 0.0f);
+        postprocessShader->set("uVignetteRadius", postprocessSettings.vignetteRadius);
+        postprocessShader->set("uVignetteSoftness", postprocessSettings.vignetteSoftness);
         postprocessShader->set("uResolution", glm::vec2(static_cast<float>(width), static_cast<float>(height)));
         fullscreenTriangle->draw();
         restoreState.keepDefaultFramebufferBound(width, height);
