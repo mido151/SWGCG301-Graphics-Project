@@ -154,7 +154,9 @@ A component type can only be used in a scene after it is registered with **one l
 | `Camera` | `cameraType` (`"perspective"` or `"orthographic"`), `fovY` (degrees), `orthoHeight`, `near`, `far` | Hesham (task 37) | Minimal version in `engine/components/` (by Rahma, for testing the renderer) |
 | `Mesh Renderer` | `mesh` (name), `material` (name) | Hesham (task 36) | Minimal version in `engine/components/` (by Rahma, for testing the renderer) |
 | `Free Camera Controller` | `rotationSensitivity`, `speed`, `speedupFactor`, `fovSensitivity` | Hesham (task 39) | Planned |
-| `Movement` | `linearVelocity` `[x, y, z]` per second, `angularVelocity` `[x, y, z]` degrees per second | Hesham (task 40) | Planned |
+| `Movement` | `linearVelocity` `[x, y, z]` per second, `angularVelocity` `[x, y, z]` degrees per second | Hesham (task 40) | **Done** |
+
+`Movement` is optional. Its velocities are applied in the entity's local transform by `MovementSystem` each frame, scaled by frame delta time. Angular velocity is specified in degrees per second and accumulated into the transform's radian rotation. Entities with parents move relative to those parents. Missing velocities default to zero.
 
 ---
 

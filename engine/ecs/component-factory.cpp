@@ -6,6 +6,7 @@
 #include "../components/camera.hpp"          // minimal versions by Rahma, owned by Hesham (tasks 36-38)
 #include "../components/free-camera-controller.hpp"
 #include "../components/mesh-renderer.hpp"
+#include "../components/movement.hpp"
 
 namespace our {
 
@@ -19,7 +20,7 @@ namespace our {
         registerComponent<CameraComponent>("Camera");                 // Hesham (task 37)
         registerComponent<MeshRendererComponent>("Mesh Renderer");    // Hesham (task 36)
         registerComponent<FreeCameraControllerComponent>("Free Camera Controller"); // Hesham (task 39)
-        //   registerComponent<MovementComponent>("Movement");
+        registerComponent<MovementComponent>("Movement"); // Hesham (task 40)
     }
 
     Component* createComponent(const std::string& typeName) {

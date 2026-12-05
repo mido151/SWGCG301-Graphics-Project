@@ -14,6 +14,7 @@
 #include "engine/app/application.hpp"
 #include "engine/common/errors.hpp"
 #include "engine/systems/free-camera-controller-system.hpp"
+#include "engine/systems/movement-system.hpp"
 #include "engine/renderer/forward-renderer.hpp"
 
 int main(int argc, char** argv) {
@@ -32,7 +33,7 @@ int main(int argc, char** argv) {
 
     // Systems run every frame in this order. The renderer must be LAST. Add them here when ready:
     app.addSystem<our::FreeCameraControllerSystem>();      // Hesham (task 59)
-    //   app.addSystem<our::MovementSystem>();               // Hesham (task 40)
+    app.addSystem<our::MovementSystem>();                   // Hesham (task 40)
 
     app.addSystem<our::ForwardRenderer>();                  // Rahma  (tasks 41-48) - keep it LAST
 
