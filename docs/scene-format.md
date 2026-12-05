@@ -180,6 +180,19 @@ Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoa
 | `sky` | Nour (the SkyRenderer reads it) | **Done**: `SkyRenderer(json)`, created by the ForwardRenderer |
 | `postprocess` | Hesham (tasks 56 and 57) + Mohamed (task 69) | **Done**. Leaving it out means no post-processing. `enabled` defaults to `true` when the object is present; strength defaults to `0` and radius/softness to `0.45`/`0.35`. |
 
+## JSON-only scene comparison (Task 76)
+
+`assets/scenes/test-materials.json` is the baseline: a teal tinted cube on the left and a checker-textured cube on the right. `assets/scenes/test-materials-variant.json` uses the same mesh, textures, shaders, sampler, and material definitions, but changes their placement and scale, swaps which cube uses each material, moves and turns the camera, changes the clear color, and enables a vignette.
+
+From the repository root, launch either file with the same already-built executable:
+
+```powershell
+.\build\Debug\SWGCG301-Graphics-Project.exe .\assets\scenes\test-materials.json
+.\build\Debug\SWGCG301-Graphics-Project.exe .\assets\scenes\test-materials-variant.json
+```
+
+For example, the variant moves the textured cube to the left and enlarges it, moves the tinted cube right and makes it smaller, adjusts the camera transform, and sets vignette uniforms under `renderer.postprocess`. These are JSON edits only. The command-line scene path selects either file, so both scenes run in the same executable without rebuilding the application.
+
 ---
 
 ## Errors

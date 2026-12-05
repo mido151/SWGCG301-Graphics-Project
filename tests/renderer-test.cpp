@@ -567,6 +567,51 @@ static void testBasicMaterialScene(Application& app, GLFWwindow* window) {
     check(texturedPixelCount > 20, "textured checker cube produces visible pixels in the right half of the scene");
 }
 
+static void testMaterialSceneVariant(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 76: JSON-only material scene variant ----\n");
+    const json baseline = loadJsonFile("assets/scenes/test-materials.json");
+    const json variant = loadJsonFile("assets/scenes/test-materials-variant.json");
+    check(baseline.at("assets") == variant.at("assets"),
+          "variant keeps the baseline mesh, texture, shader, sampler and material asset declarations");
+
+    World world;
+    ForwardRenderer renderer;
+    loadScene(baseline, world, renderer, app);
+    Entity* baselineCamera = world.findByName("test camera");
+    Entity* baselineTinted = world.findByName("tinted teal cube");
+    Entity* baselineTextured = world.findByName("textured checker cube");
+    check(baselineCamera && baselineTinted && baselineTextured,
+          "baseline scene loads with its original camera and two objects");
+    const glm::vec3 baselineCameraPosition = baselineCamera
+        ? baselineCamera->localTransform.position : glm::vec3(0.0f);
+    renderer.onSceneUnloaded(app);
+
+    loadScene(variant, world, renderer, app);
+    Entity* variantCamera = world.findByName("test camera");
+    Entity* variantChecker = world.findByName("checker cube (variant left)");
+    Entity* variantTeal = world.findByName("teal cube (variant right)");
+    auto* checkerRenderer = variantChecker ? variantChecker->getComponent<MeshRendererComponent>() : nullptr;
+    auto* tealRenderer = variantTeal ? variantTeal->getComponent<MeshRendererComponent>() : nullptr;
+    check(variantCamera && variantChecker && variantTeal &&
+          variantCamera->localTransform.position != baselineCameraPosition,
+          "variant loads with its changed camera transform and objects");
+    check(checkerRenderer && dynamic_cast<TexturedMaterial*>(checkerRenderer->material) &&
+          tealRenderer && dynamic_cast<TintedMaterial*>(tealRenderer->material) &&
+          !dynamic_cast<TexturedMaterial*>(tealRenderer->material),
+          "variant swaps the existing textured and tinted material assignments");
+    check(variantChecker && variantTeal && variantChecker->localTransform.scale.x > variantTeal->localTransform.scale.x &&
+          variantChecker->localTransform.position.x < 0.0f && variantTeal->localTransform.position.x > 0.0f,
+          "variant places a larger textured cube left and a smaller tinted cube right");
+    check(variant.at("renderer").contains("postprocess") &&
+          variant.at("renderer").at("postprocess").at("enabled").get<bool>(),
+          "variant enables scene-configured post-processing without changing engine code");
+    check(renderer.renderToWindow(world, window), "variant scene renders through the existing application renderer");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
 static void testHierarchyScene(Application& app, GLFWwindow* window) {
     std::printf("\n---- task 73: hierarchy scene follows parent transforms ----\n");
     const json scene = loadJsonFile("assets/scenes/test-hierarchy.json");
@@ -802,6 +847,7 @@ int main(int argc, char** argv) {
         testBlendResult(app);
         testFramebufferPresentation(app, window);
         testBasicMaterialScene(app, window);
+        testMaterialSceneVariant(app, window);
         testHierarchyScene(app, window);
         testSkyPostprocessScene(app, window);
         testAspect();
