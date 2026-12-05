@@ -1,9 +1,13 @@
 #include "forward-renderer.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <glad/gl.h>
+#include <GLFW/glfw3.h>
 
+#include "../../Rendering/Framebuffer.h"
+#include "../../Rendering/FullscreenTriangle.h"
 #include "../app/application.hpp"
 #include "../common/errors.hpp"
 #include "../components/camera.hpp"
@@ -17,6 +21,123 @@
 
 namespace our {
 
+    namespace {
+        float readPostprocessUniform(const nlohmann::json& uniforms, const char* name, float fallback) {
+            if (!uniforms.contains(name)) return fallback;
+            const auto& value = uniforms.at(name);
+            if (!value.is_number()) {
+                fail(std::string("Post-process uniform '") + name + "' must be a number. Got: " + value.dump());
+            }
+            const float result = value.get<float>();
+            if (!std::isfinite(result)) {
+                fail(std::string("Post-process uniform '") + name + "' must be finite.");
+            }
+            return result;
+        }
+
+        class RenderStateGuard {
+            GLint drawFramebuffer = 0;
+            GLint readFramebuffer = 0;
+            GLint viewport[4] = {};
+            GLint program = 0;
+            GLint vertexArray = 0;
+            GLint activeTexture = GL_TEXTURE0;
+            GLint texture0 = 0;
+            GLint sampler0 = 0;
+            GLint depthFunction = GL_LESS;
+            GLint cullFace = GL_BACK;
+            GLint frontFace = GL_CCW;
+            GLint blendEquationRgb = GL_FUNC_ADD;
+            GLint blendEquationAlpha = GL_FUNC_ADD;
+            GLint blendSourceRgb = GL_ONE;
+            GLint blendDestinationRgb = GL_ZERO;
+            GLint blendSourceAlpha = GL_ONE;
+            GLint blendDestinationAlpha = GL_ZERO;
+            GLboolean depthEnabled = GL_FALSE;
+            GLboolean cullEnabled = GL_FALSE;
+            GLboolean blendEnabled = GL_FALSE;
+            GLboolean depthWrite = GL_TRUE;
+            GLboolean colorWrite[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+            GLfloat blendColor[4] = {};
+            GLfloat clearColor[4] = {};
+            GLdouble clearDepth = 1.0;
+            bool leaveDefaultFramebuffer = false;
+            GLsizei defaultWidth = 0;
+            GLsizei defaultHeight = 0;
+
+        public:
+            RenderStateGuard() {
+                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+                glGetIntegerv(GL_VIEWPORT, viewport);
+                glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+                glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertexArray);
+                glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+                glActiveTexture(GL_TEXTURE0);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0);
+                glGetIntegerv(GL_SAMPLER_BINDING, &sampler0);
+                glActiveTexture(static_cast<GLenum>(activeTexture));
+                glGetIntegerv(GL_DEPTH_FUNC, &depthFunction);
+                glGetIntegerv(GL_CULL_FACE_MODE, &cullFace);
+                glGetIntegerv(GL_FRONT_FACE, &frontFace);
+                glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendEquationRgb);
+                glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendEquationAlpha);
+                glGetIntegerv(GL_BLEND_SRC_RGB, &blendSourceRgb);
+                glGetIntegerv(GL_BLEND_DST_RGB, &blendDestinationRgb);
+                glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSourceAlpha);
+                glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDestinationAlpha);
+                depthEnabled = glIsEnabled(GL_DEPTH_TEST);
+                cullEnabled = glIsEnabled(GL_CULL_FACE);
+                blendEnabled = glIsEnabled(GL_BLEND);
+                glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+                glGetBooleanv(GL_COLOR_WRITEMASK, colorWrite);
+                glGetFloatv(GL_BLEND_COLOR, blendColor);
+                glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
+                glGetDoublev(GL_DEPTH_CLEAR_VALUE, &clearDepth);
+            }
+
+            ~RenderStateGuard() {
+                if (leaveDefaultFramebuffer) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                    glViewport(0, 0, defaultWidth, defaultHeight);
+                } else {
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFramebuffer));
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFramebuffer));
+                    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+                }
+                glUseProgram(static_cast<GLuint>(program));
+                glBindVertexArray(static_cast<GLuint>(vertexArray));
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture0));
+                glBindSampler(0, static_cast<GLuint>(sampler0));
+                glActiveTexture(static_cast<GLenum>(activeTexture));
+                if (depthEnabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+                if (cullEnabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+                if (blendEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+                glDepthMask(depthWrite);
+                glColorMask(colorWrite[0], colorWrite[1], colorWrite[2], colorWrite[3]);
+                glDepthFunc(static_cast<GLenum>(depthFunction));
+                glCullFace(static_cast<GLenum>(cullFace));
+                glFrontFace(static_cast<GLenum>(frontFace));
+                glBlendEquationSeparate(static_cast<GLenum>(blendEquationRgb),
+                                        static_cast<GLenum>(blendEquationAlpha));
+                glBlendFuncSeparate(static_cast<GLenum>(blendSourceRgb),
+                                    static_cast<GLenum>(blendDestinationRgb),
+                                    static_cast<GLenum>(blendSourceAlpha),
+                                    static_cast<GLenum>(blendDestinationAlpha));
+                glBlendColor(blendColor[0], blendColor[1], blendColor[2], blendColor[3]);
+                glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+                glClearDepth(clearDepth);
+            }
+
+            void keepDefaultFramebufferBound(GLsizei width, GLsizei height) {
+                leaveDefaultFramebuffer = true;
+                defaultWidth = width;
+                defaultHeight = height;
+            }
+        };
+    }
+
     ForwardRenderer::ForwardRenderer() = default;
     ForwardRenderer::~ForwardRenderer() = default;   // here, where SkyRenderer is a complete type
 
@@ -27,6 +148,7 @@ namespace our {
         warnedNoCamera = false;
         sky.reset();
         clearColor = {0.05f, 0.07f, 0.15f, 1.0f};
+        postprocessSettings = PostProcessSettings{};
         if (!sceneData.contains("renderer")) return;
 
         const auto& config = sceneData["renderer"];
@@ -36,6 +158,54 @@ namespace our {
             clearColor = {c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>()};
         }
         if (config.contains("sky")) sky = std::make_unique<SkyRenderer>(config["sky"]);   // Nour (tasks 49-52)
+        if (config.contains("postprocess")) {
+            const auto& postprocess = config["postprocess"];
+            if (!postprocess.is_object()) {
+                fail("'postprocess' in 'renderer' must be an object containing effect settings.");
+            }
+
+            postprocessSettings.enabled = true; // Existing configs with fs/uniforms imply enabled.
+            if (postprocess.contains("enabled")) {
+                if (!postprocess["enabled"].is_boolean()) {
+                    fail("'enabled' in 'renderer.postprocess' must be true or false.");
+                }
+                postprocessSettings.enabled = postprocess["enabled"].get<bool>();
+            }
+            if (postprocess.contains("fs")) {
+                if (!postprocess["fs"].is_string() || postprocess["fs"].get<std::string>().empty()) {
+                    fail("'fs' in 'renderer.postprocess' must be a non-empty fragment shader path.");
+                }
+                postprocessSettings.fragmentShaderPath = postprocess["fs"].get<std::string>();
+            }
+            if (postprocess.contains("uniforms")) {
+                const auto& uniforms = postprocess["uniforms"];
+                if (!uniforms.is_object()) {
+                    fail("'uniforms' in 'renderer.postprocess' must be an object.");
+                }
+                for (auto it = uniforms.begin(); it != uniforms.end(); ++it) {
+                    if (it.key() != "uVignetteStrength" && it.key() != "uVignetteRadius" &&
+                        it.key() != "uVignetteSoftness") {
+                        fail("Unsupported post-process uniform '" + it.key() +
+                             "'. Supported uniforms: uVignetteStrength, uVignetteRadius, uVignetteSoftness.");
+                    }
+                }
+                postprocessSettings.vignetteStrength = readPostprocessUniform(
+                    uniforms, "uVignetteStrength", postprocessSettings.vignetteStrength);
+                postprocessSettings.vignetteRadius = readPostprocessUniform(
+                    uniforms, "uVignetteRadius", postprocessSettings.vignetteRadius);
+                postprocessSettings.vignetteSoftness = readPostprocessUniform(
+                    uniforms, "uVignetteSoftness", postprocessSettings.vignetteSoftness);
+            }
+            if (postprocessSettings.vignetteStrength < 0.0f || postprocessSettings.vignetteStrength > 1.0f) {
+                fail("'uVignetteStrength' in 'renderer.postprocess.uniforms' must be between 0 and 1.");
+            }
+            if (postprocessSettings.vignetteRadius < 0.0f) {
+                fail("'uVignetteRadius' in 'renderer.postprocess.uniforms' cannot be negative.");
+            }
+            if (postprocessSettings.vignetteSoftness <= 0.0f) {
+                fail("'uVignetteSoftness' in 'renderer.postprocess.uniforms' must be positive.");
+            }
+        }
     }
 
     void ForwardRenderer::onSceneUnloaded(Application& app) {
@@ -122,8 +292,60 @@ namespace our {
 
     void ForwardRenderer::update(Application& app, World& world, float deltaTime) {
         (void)deltaTime;
-        // Task 47: the window size can change at any time, so read it every frame.
-        render(world, app.getFramebufferSize());
+        renderToWindow(world, app.getWindow());
+    }
+
+    bool ForwardRenderer::renderToWindow(World& world, GLFWwindow* window) {
+        if (window == nullptr) return false;
+        if (!sceneFramebuffer) sceneFramebuffer = std::make_unique<::Framebuffer>();
+        if (!sceneFramebuffer->resizeToWindow(window)) return false;
+
+        const GLsizei width = sceneFramebuffer->getWidth();
+        const GLsizei height = sceneFramebuffer->getHeight();
+        if (width <= 0 || height <= 0 || !sceneFramebuffer->isComplete()) return false;
+
+        if (!fullscreenTriangle) fullscreenTriangle = std::make_unique<::FullscreenTriangle>();
+        if (!fullscreenTriangle->init()) fail("Failed to initialize the post-process fullscreen triangle.");
+
+        const std::string fragmentShaderPath = postprocessSettings.enabled
+            ? postprocessSettings.fragmentShaderPath : "shaders/postprocess.frag";
+        if (!postprocessShader || loadedPostprocessFragmentShader != fragmentShaderPath) {
+            auto shader = std::make_unique<ShaderProgram>();
+            shader->attach("shaders/postprocess.vert", GL_VERTEX_SHADER);
+            shader->attach(fragmentShaderPath, GL_FRAGMENT_SHADER);
+            shader->link();
+            postprocessShader = std::move(shader);
+            loadedPostprocessFragmentShader = fragmentShaderPath;
+        }
+
+        // Restore tracked GL state after both the offscreen scene pass and final presentation pass.
+        RenderStateGuard restoreState;
+        sceneFramebuffer->bind();
+        glViewport(0, 0, width, height);
+        render(world, {width, height});
+
+        // The scene texture must no longer be attached to the active draw framebuffer when sampled.
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, width, height);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_BLEND);
+
+        postprocessShader->use();
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sceneFramebuffer->getColorTextureId());
+        postprocessShader->set("uSceneTexture", 0);
+        // A disabled effect uses the same presentation pass with zero strength, leaving scene color unchanged.
+        postprocessShader->set("uVignetteStrength", postprocessSettings.enabled
+            ? postprocessSettings.vignetteStrength : 0.0f);
+        postprocessShader->set("uVignetteRadius", postprocessSettings.vignetteRadius);
+        postprocessShader->set("uVignetteSoftness", postprocessSettings.vignetteSoftness);
+        postprocessShader->set("uResolution", glm::vec2(static_cast<float>(width), static_cast<float>(height)));
+        fullscreenTriangle->draw();
+        restoreState.keepDefaultFramebufferBound(width, height);
+        return true;
     }
 
     void ForwardRenderer::render(World& world, glm::ivec2 size) {

@@ -16,6 +16,8 @@
 #include "../engine/common/errors.hpp"
 #include "../engine/ecs/component-factory.hpp"
 #include "../engine/ecs/world.hpp"
+#include "../engine/components/movement.hpp"
+#include "../engine/systems/movement-system.hpp"
 
 using namespace our;
 
@@ -40,6 +42,49 @@ int main() {
     registerAllComponents();
     registerComponent<HealthComponent>("Health");
     registerComponent<TagComponent>("Tag");
+
+    // ---- task 40: optional generic movement component and frame-rate scaled updates ----
+    {
+        World world;
+        world.deserialize(nlohmann::json::parse(R"([
+            { "name": "moving parent", "position": [1, 0, 0],
+              "components": [{ "type": "Movement", "linearVelocity": [2, 0, 0], "angularVelocity": [0, 90, 0] }],
+              "children": [{ "name": "child", "position": [0, 0, -1] }] },
+            { "name": "stationary", "components": [{ "type": "Movement" }] }
+        ])"));
+        Entity* parent = world.findByName("moving parent");
+        Entity* child = world.findByName("child");
+        auto* movement = parent ? parent->getComponent<MovementComponent>() : nullptr;
+        check(movement && movement->getOwner() == parent, "Movement component is factory registered and owned by its entity");
+        check(movement && near(movement->linearVelocity, {2, 0, 0}) && near(movement->angularVelocity, {0, 90, 0}),
+              "Movement velocity vectors deserialize from JSON");
+        const glm::vec3 childBefore = glm::vec3(child->getLocalToWorldMatrix() * glm::vec4(0, 0, 0, 1));
+        check(MovementSystem::applyMovement(*parent, 0.5f), "MovementSystem applies a valid time step");
+        check(near(parent->localTransform.position, {2, 0, 0}) &&
+              std::abs(parent->localTransform.rotation.y - glm::radians(45.0f)) < 1e-4f,
+              "linear and angular velocities are scaled by delta time");
+        const glm::vec3 childAfter = glm::vec3(child->getLocalToWorldMatrix() * glm::vec4(0, 0, 0, 1));
+        check(glm::length(childAfter - childBefore) > 0.1f, "moving a parent changes its child's world transform");
+        const glm::vec3 savedPosition = parent->localTransform.position;
+        check(!MovementSystem::applyMovement(*parent, 0.0f) &&
+              !MovementSystem::applyMovement(*parent, -1.0f) &&
+              parent->localTransform.position == savedPosition,
+              "zero or negative delta time is ignored safely");
+        Entity* stationary = world.findByName("stationary");
+        check(stationary && stationary->getComponent<MovementComponent>() &&
+              MovementSystem::applyMovement(*stationary, 0.25f) &&
+              stationary->localTransform.position == glm::vec3(0.0f),
+              "omitted velocity fields default to no movement");
+
+        MovementComponent invalidMovement;
+        bool rejected = false;
+        try {
+            invalidMovement.deserialize(nlohmann::json::parse(R"({"linearVelocity":[1, 2]})"));
+        } catch (const EngineError&) {
+            rejected = true;
+        }
+        check(rejected, "malformed Movement velocity arrays are rejected");
+    }
 
     // ---- task 15 / 16: entities and components ----
     {

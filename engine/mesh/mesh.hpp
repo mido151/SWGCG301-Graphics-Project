@@ -2,7 +2,7 @@
 // ---------------------------------------------------------------------------------------------
 // mesh.hpp  (Nour - task 23: Mesh = VBO + EBO + VAO + attributes)
 //
-//   VBO: the vertices (position, color, uv, normal) on the GPU
+//   VBO: the vertices (position, color, uv, normal, tangent) on the GPU
 //   EBO: the indices; 3 indices = 1 triangle, so shared corners are stored once
 //   VAO: remembers which buffers are used and how to read each attribute from the VBO
 // After construction, drawing is just: mesh->draw();
@@ -43,6 +43,8 @@ namespace our {
             glVertexAttribPointer(attrib::TEX_COORD, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, texCoord));
             glEnableVertexAttribArray(attrib::NORMAL);
             glVertexAttribPointer(attrib::NORMAL, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, normal));
+            glEnableVertexAttribArray(attrib::TANGENT);
+            glVertexAttribPointer(attrib::TANGENT, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, tangent));
 
             // The EBO binding is stored in the VAO, so bind it while the VAO is bound.
             glGenBuffers(1, &EBO);
@@ -68,5 +70,8 @@ namespace our {
             glDrawElements(GL_TRIANGLES, elementCount, GL_UNSIGNED_INT, nullptr);
             glBindVertexArray(0);
         }
+
+        // Read-only VAO name for renderer diagnostics and validating the configured attributes.
+        GLuint getVertexArrayId() const { return VAO; }
     };
 }

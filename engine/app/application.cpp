@@ -180,6 +180,7 @@ namespace our {
         if (!window) return;   // already shut down (or never started)
         unloadScene();
         systems.clear();
+        input.setCursorLocked(false);   // restore the OS cursor before destroying its GLFW window
         glfwDestroyWindow(window);   // destroys the OpenGL context: must be after every GPU object
         window = nullptr;
         glfwTerminate();

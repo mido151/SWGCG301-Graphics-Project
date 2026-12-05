@@ -62,6 +62,10 @@ add_library(engine STATIC
     engine/material/pipeline-state.cpp          # Rahma: pipeline state and materials (tasks 29-35)
     engine/material/material.cpp
     engine/components/camera.cpp                # minimal Camera / Mesh Renderer so the renderer can be tested (Hesham owns them, tasks 36-38)
+    engine/components/free-camera-controller.cpp # Hesham: free-camera controller configuration (task 39)
+    engine/components/movement.cpp               # Hesham: optional generic movement helper (task 40)
+    engine/systems/free-camera-controller-system.cpp # Hesham: mouse look (task 59)
+    engine/systems/movement-system.cpp            # Hesham: optional generic movement helper (task 40)
     engine/components/mesh-renderer.cpp
     engine/renderer/forward-renderer.cpp        # Rahma: forward renderer (tasks 41-48)
 )
@@ -88,7 +92,8 @@ function(copy_game_data TARGET_NAME)
     add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:${TARGET_NAME}>/assets"
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/config" "$<TARGET_FILE_DIR:${TARGET_NAME}>/config"
-        COMMENT "Copying assets/ and config/ next to ${TARGET_NAME}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/shaders" "$<TARGET_FILE_DIR:${TARGET_NAME}>/shaders"
+        COMMENT "Copying assets/, config/ and shaders/ next to ${TARGET_NAME}"
     )
 endfunction()
 copy_game_data(nour_demo)
@@ -103,6 +108,10 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT S
 # Mohamed's ECS tests (no window needed): build and run ecs_test after changing engine/ecs/.
 add_executable(ecs_test tests/ecs-test.cpp)
 target_link_libraries(ecs_test PRIVATE engine)
+
+# Task 39 - free-camera controller component configuration and scene deserialization.
+add_executable(free_camera_controller_test tests/free-camera-controller-test.cpp)
+target_link_libraries(free_camera_controller_test PRIVATE engine)
 
 # Rahma's renderer tests (tasks 78, 79): pipeline state options and transparent sorting.
 # Opens a hidden window for the OpenGL checks. Build and run renderer_test after changing

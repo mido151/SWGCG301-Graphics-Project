@@ -1,0 +1,81 @@
+{
+    "assets": {
+        "shaders": {
+            "tinted": {
+                "vs": "assets/shaders/tinted.vert",
+                "fs": "assets/shaders/tinted.frag"
+            },
+            "textured": {
+                "vs": "assets/shaders/textured.vert",
+                "fs": "assets/shaders/textured.frag"
+            }
+        },
+        "textures": {
+            "checker": "assets/textures/checker.png"
+        },
+        "samplers": {
+            "default": {
+                "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR",
+                "MAG_FILTER": "GL_LINEAR",
+                "WRAP_S": "GL_REPEAT",
+                "WRAP_T": "GL_REPEAT"
+            }
+        },
+        "meshes": {
+            "cube": "assets/models/cube.obj"
+        },
+        "materials": {
+            "bright teal": {
+                "type": "tinted",
+                "shader": "tinted",
+                "tint": [0.08, 0.78, 0.95, 1.0],
+                "pipelineState": {
+                    "faceCulling": { "enabled": true },
+                    "depthTesting": { "enabled": true }
+                }
+            },
+            "checker texture": {
+                "type": "textured",
+                "shader": "textured",
+                "texture": "checker",
+                "sampler": "default",
+                "tint": [1.0, 1.0, 1.0, 1.0],
+                "pipelineState": {
+                    "faceCulling": { "enabled": true },
+                    "depthTesting": { "enabled": true }
+                }
+            }
+        }
+    },
+    "world": [
+        {
+            "name": "test camera",
+            "position": [0.0, 2.4, 8.0],
+            "rotation": [-11.0, 0.0, 0.0],
+            "components": [
+                { "type": "Camera", "cameraType": "perspective", "fovY": 48.0, "near": 0.1, "far": 100.0 }
+            ]
+        },
+        {
+            "name": "tinted teal cube",
+            "position": [-1.45, 0.85, 0.0],
+            "rotation": [20.0, -25.0, 0.0],
+            "scale": [1.7, 1.7, 1.7],
+            "components": [
+                { "type": "Mesh Renderer", "mesh": "cube", "material": "bright teal" }
+            ]
+        },
+        {
+            "name": "textured checker cube",
+            "position": [1.45, 0.85, 0.0],
+            "rotation": [20.0, 25.0, 0.0],
+            "scale": [1.7, 1.7, 1.7],
+            "components": [
+                { "type": "Mesh Renderer", "mesh": "cube", "material": "checker texture" }
+            ]
+        }
+    ],
+    "renderer": {
+        "clearColor": [0.025, 0.04, 0.09, 1.0]
+    }
+}

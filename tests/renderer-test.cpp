@@ -14,13 +14,21 @@
 // ---------------------------------------------------------------------------------------------
 
 #include <cmath>
+#include <chrono>
+#include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <limits>
 #include <string>
+#include <vector>
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
 
 #include "../engine/app/app-config.hpp"
@@ -28,15 +36,18 @@
 #include "../engine/asset-loader.hpp"
 #include "../engine/common/errors.hpp"
 #include "../engine/components/camera.hpp"
+#include "../engine/components/mesh-renderer.hpp"
 #include "../engine/ecs/component-factory.hpp"
 #include "../engine/ecs/world.hpp"
 #include "../engine/material/material.hpp"
 #include "../engine/material/pipeline-state.hpp"
 #include "../engine/mesh/mesh.hpp"
+#include "../engine/mesh/mesh-utils.hpp"
 #include "../engine/renderer/forward-renderer.hpp"
 #include "../engine/shader/shader.hpp"
 #include "../engine/texture/sampler.hpp"
 #include "../engine/texture/texture2d.hpp"
+#include "../Rendering/Framebuffer.h"
 
 using namespace our;
 using json = nlohmann::json;
@@ -193,10 +204,139 @@ static void testPipelineStateSetup() {
 
 // ============================================================================ materials (tasks 32-35)
 
+static void testMeshTangentData() {
+    std::printf("\n---- task 101: OBJ vertex attributes and tangent frames ----\n");
+    const auto cube = mesh_utils::loadOBJData("assets/models/cube.obj");
+    check(!cube.vertices.empty() && !cube.elements.empty(), "existing cube OBJ loads CPU vertex and index data");
+    int normalCount = 0, uvCount = 0, validTangentCount = 0;
+    bool tangentValuesFinite = true;
+    bool tangentFramesValid = true;
+    for (const Vertex& vertex : cube.vertices) {
+        if (glm::dot(vertex.normal, vertex.normal) > 0.5f) ++normalCount;
+        if (glm::dot(vertex.texCoord, vertex.texCoord) > 1e-6f) ++uvCount;
+        const glm::vec3 tangent(vertex.tangent);
+        tangentValuesFinite = tangentValuesFinite && std::isfinite(tangent.x) && std::isfinite(tangent.y) &&
+                              std::isfinite(tangent.z) && std::isfinite(vertex.tangent.w);
+        if (vertex.tangent.w != 0.0f) {
+            ++validTangentCount;
+            const float normalLength = glm::length(vertex.normal);
+            tangentFramesValid = tangentFramesValid && std::abs(glm::length(tangent) - 1.0f) < 1e-4f &&
+                std::abs(glm::dot(glm::normalize(vertex.normal), tangent)) < 1e-4f &&
+                (vertex.tangent.w == -1.0f || vertex.tangent.w == 1.0f) && normalLength > 0.0f;
+        }
+    }
+    check(normalCount == static_cast<int>(cube.vertices.size()), "OBJ importer preserves available vertex normals");
+    check(uvCount > 0, "OBJ importer preserves available texture coordinates");
+    check(validTangentCount > 0 && tangentValuesFinite && tangentFramesValid,
+          "generated cube tangents are finite, normalized, perpendicular and carry handedness");
+
+    const auto crystal = mesh_utils::loadOBJData("assets/models/crystal.obj");
+    check(!crystal.vertices.empty() && !crystal.elements.empty() &&
+          std::all_of(crystal.vertices.begin(), crystal.vertices.end(), [](const Vertex& v) {
+              return std::isfinite(v.position.x) && std::isfinite(v.position.y) && std::isfinite(v.position.z) &&
+                     std::isfinite(v.texCoord.x) && std::isfinite(v.texCoord.y) &&
+                     std::isfinite(v.normal.x) && std::isfinite(v.normal.y) && std::isfinite(v.normal.z) &&
+                     std::isfinite(v.tangent.x) && std::isfinite(v.tangent.y) && std::isfinite(v.tangent.z) &&
+                     std::isfinite(v.tangent.w);
+          }),
+          "existing crystal OBJ attributes and tangent fallbacks remain finite");
+
+    const auto uniqueSuffix = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const std::filesystem::path fixtureDirectory = std::filesystem::temp_directory_path() /
+        ("swgcg_task101_" + uniqueSuffix);
+    std::error_code filesystemError;
+    std::filesystem::create_directories(fixtureDirectory, filesystemError);
+    if (filesystemError) {
+        check(false, "temporary OBJ fixtures can be created");
+        return;
+    }
+    const auto writeFixture = [&](const char* name, const char* data) {
+        std::ofstream file(fixtureDirectory / name, std::ios::binary);
+        file << data;
+        return file.good();
+    };
+    const char* baseVertices =
+        "v 0 0 0\n"
+        "v 1 0 0\n"
+        "v 0 1 0\n"
+        "vn 0 0 1\n";
+    const std::string validOBJ = std::string(baseVertices) +
+        "vt 0 0\nvt 1 0\nvt 0 1\n"
+        "f 1/1/1 2/2/1 3/3/1\n";
+    const std::string missingUVOBJ = std::string(baseVertices) + "f 1//1 2//1 3//1\n";
+    const std::string degenerateUVOBJ = std::string(baseVertices) +
+        "vt 0 0\nvt 0 0\nvt 0 0\n"
+        "f 1/1/1 2/2/1 3/3/1\n";
+    const std::string missingNormalOBJ =
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+        "vt 0 0\nvt 1 0\nvt 0 1\n"
+        "f 1/1 2/2 3/3\n";
+    const bool fixturesWritten = writeFixture("valid.obj", validOBJ.c_str()) &&
+        writeFixture("missing_uv.obj", missingUVOBJ.c_str()) &&
+        writeFixture("degenerate_uv.obj", degenerateUVOBJ.c_str()) &&
+        writeFixture("missing_normal.obj", missingNormalOBJ.c_str());
+    check(fixturesWritten, "valid, missing-UV, degenerate-UV and missing-normal OBJ fixtures are written");
+    if (fixturesWritten) {
+        const auto valid = mesh_utils::loadOBJData((fixtureDirectory / "valid.obj").string());
+        check(valid.vertices.size() == 3 && std::abs(valid.vertices[0].tangent.x - 1.0f) < 1e-5f &&
+              std::abs(valid.vertices[0].tangent.y) < 1e-5f && std::abs(valid.vertices[0].tangent.z) < 1e-5f &&
+              valid.vertices[0].tangent.w == 1.0f,
+              "valid UV triangle generates the expected positive-X tangent and handedness");
+
+        const auto hasZeroTangents = [](const mesh_utils::OBJMeshData& data) {
+            return !data.vertices.empty() && std::all_of(data.vertices.begin(), data.vertices.end(), [](const Vertex& v) {
+                return v.tangent == glm::vec4(0.0f) && std::isfinite(v.tangent.x) && std::isfinite(v.tangent.y) &&
+                       std::isfinite(v.tangent.z) && std::isfinite(v.tangent.w);
+            });
+        };
+        check(hasZeroTangents(mesh_utils::loadOBJData((fixtureDirectory / "missing_uv.obj").string())),
+              "missing UV coordinates use the documented zero tangent fallback");
+        check(hasZeroTangents(mesh_utils::loadOBJData((fixtureDirectory / "degenerate_uv.obj").string())),
+              "degenerate UV triangles avoid division by zero and use the zero tangent fallback");
+        check(hasZeroTangents(mesh_utils::loadOBJData((fixtureDirectory / "missing_normal.obj").string())),
+              "missing normals do not produce an invented tangent frame");
+    }
+    std::filesystem::remove_all(fixtureDirectory, filesystemError);
+
+    if (!cube.vertices.empty() && !cube.elements.empty()) {
+        Mesh gpuMesh(cube.vertices, cube.elements);
+        glBindVertexArray(gpuMesh.getVertexArrayId());
+        GLint enabled = 0, size = 0, type = 0, stride = 0;
+        for (GLuint location = attrib::POSITION; location <= attrib::TANGENT; ++location) {
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+            const GLint expectedSize = location == attrib::COLOR ? 4 :
+                                       location == attrib::TEX_COORD ? 2 :
+                                       location == attrib::TANGENT ? 4 : 3;
+            const GLint expectedType = location == attrib::COLOR ? GL_UNSIGNED_BYTE : GL_FLOAT;
+            check(enabled == GL_TRUE && size == expectedSize && type == expectedType &&
+                  stride == static_cast<GLint>(sizeof(Vertex)),
+                  "VAO enables the vertex attribute layout at location " + std::to_string(location));
+        }
+        void* tangentOffset = nullptr;
+        glGetVertexAttribPointerv(attrib::TANGENT, GL_VERTEX_ATTRIB_ARRAY_POINTER, &tangentOffset);
+        check(tangentOffset == reinterpret_cast<void*>(offsetof(Vertex, tangent)),
+              "tangent attribute points at the tangent member in the interleaved vertex buffer");
+        glBindVertexArray(0);
+    }
+}
+
 static const json SHADERS = json::parse(R"({
     "tinted":   { "vs": "assets/shaders/tinted.vert",   "fs": "assets/shaders/tinted.frag" },
     "textured": { "vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag" }
 })");
+
+class ProbeUniformMaterial final : public Material {
+public:
+    glm::vec4 probeTint{0.25f, 0.5f, 0.75f, 1.0f};
+
+    void setup() const override {
+        Material::setup();
+        shader->set("tint", probeTint);
+    }
+};
 
 static void testMaterials() {
     std::printf("\n---- tasks 32-35: materials ----\n");
@@ -216,17 +356,43 @@ static void testMaterials() {
     auto* red = dynamic_cast<TintedMaterial*>(AssetLoader<Material>::get("red"));
     check(red && !dynamic_cast<TexturedMaterial*>(red) && red->tint == glm::vec4(1, 0, 0, 1) && !red->transparent,
           "\"tinted\" creates a TintedMaterial with its tint");
+    if (red) {
+        Material* materialInterface = red;
+        materialInterface->setup();
+        GLfloat uploadedTint[4] = {};
+        glGetUniformfv(red->shader->getOpenGLName(), red->shader->getUniformLocation("tint"), uploadedTint);
+        check(uploadedTint[0] == 1.0f && uploadedTint[1] == 0.0f && uploadedTint[2] == 0.0f &&
+              uploadedTint[3] == 1.0f,
+              "TintedMaterial supplies its shader uniform through the polymorphic Material setup interface");
+
+        ProbeUniformMaterial probe;
+        probe.shader = red->shader;
+        Material* extensibleInterface = &probe;
+        extensibleInterface->setup();
+        glGetUniformfv(red->shader->getOpenGLName(), red->shader->getUniformLocation("tint"), uploadedTint);
+        check(std::abs(uploadedTint[0] - probe.probeTint.r) < 1e-6f &&
+              std::abs(uploadedTint[1] - probe.probeTint.g) < 1e-6f &&
+              std::abs(uploadedTint[2] - probe.probeTint.b) < 1e-6f &&
+              std::abs(uploadedTint[3] - probe.probeTint.a) < 1e-6f,
+              "a future Material subclass can provide its own shader uniforms without renderer changes");
+    }
     auto* glass = dynamic_cast<TexturedMaterial*>(AssetLoader<Material>::get("glass"));
     check(glass && glass->texture == AssetLoader<Texture2D>::get("checker") && glass->sampler == AssetLoader<Sampler>::get("default") &&
           glass->alphaThreshold == 0.5f && glass->transparent && glass->pipelineState.blending.enabled && !glass->pipelineState.depthMask,
           "\"textured\" creates a TexturedMaterial with texture, sampler, alphaThreshold, transparent, pipeline state");
 
-    glass->setup();
+    Material* glassInterface = glass;
+    glassInterface->setup();
     GLint unit0 = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &unit0);
+    GLint textureUnit = -1;
+    GLfloat alphaThreshold = -1.0f;
+    glGetUniformiv(glass->shader->getOpenGLName(), glass->shader->getUniformLocation("tex"), &textureUnit);
+    glGetUniformfv(glass->shader->getOpenGLName(), glass->shader->getUniformLocation("alphaThreshold"), &alphaThreshold);
     check(getInt(GL_CURRENT_PROGRAM) == GLint(glass->shader->getOpenGLName()) &&
-          unit0 == GLint(glass->texture->getOpenGLName()) && glIsEnabled(GL_BLEND),
-          "setup() uses the shader, binds the texture and applies the pipeline state");
+          unit0 == GLint(glass->texture->getOpenGLName()) && textureUnit == 0 && alphaThreshold == 0.5f &&
+          glIsEnabled(GL_BLEND),
+          "TexturedMaterial supplies texture, sampler and alpha uniforms through Material setup");
 
     check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "type": "metal", "shader": "tinted" })"), "m"); },
                      "Unknown material type 'metal' in material 'm'. Known types: textured, tinted"),
@@ -358,6 +524,706 @@ static void testBlendResult(Application& app) {
 }
 
 // Task 47: resizing changes the aspect ratio of the projection, so nothing stretches.
+static void testFramebufferPresentation(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 54: framebuffer scene pass and presentation ----\n");
+    const json scene = json::parse(R"({
+        "assets": {
+            "meshes": { "plane": { "type": "plane" } },
+            "materials": { "solid": { "type": "tinted", "shader": "tinted", "tint": [1, 0, 0, 1] } }
+        },
+        "world": [
+            { "name": "camera", "components": [ { "type": "Camera" } ] },
+            { "name": "test plane", "position": [0, 0, -2], "rotation": [90, 0, 0],
+              "scale": [10, 1, 10],
+              "components": [ { "type": "Mesh Renderer", "mesh": "plane", "material": "solid" } ] }
+        ],
+        "renderer": { "clearColor": [0.2, 0.4, 0.6, 1.0] }
+    })");
+    json sceneWithShaders = scene;
+    sceneWithShaders["assets"]["shaders"] = SHADERS;
+
+    World world;
+    ForwardRenderer renderer;
+    loadScene(sceneWithShaders, world, renderer, app);
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    check(renderer.renderToWindow(world, window), "scene pass and fullscreen presentation complete");
+    GLint drawFramebuffer = -1, readFramebuffer = -1, viewport[4] = {};
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    check(drawFramebuffer == 0 && readFramebuffer == 0 && viewport[0] == 0 && viewport[1] == 0 &&
+          viewport[2] == width && viewport[3] == height,
+          "presentation leaves the default framebuffer and window viewport active");
+
+    glfwGetFramebufferSize(window, &width, &height);
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    check(target && target->isComplete() && target->getWidth() == width && target->getHeight() == height,
+          "scene color and depth attachments use the window framebuffer dimensions");
+
+    if (target && target->isComplete()) {
+        unsigned char pixel[4] = {};
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+        glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        check(closeColor({pixel[0], pixel[1], pixel[2], pixel[3]}, {255, 0, 0}),
+              "drawn mesh is present in the off-screen color attachment");
+
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glFinish();
+        glReadPixels(width / 2, height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        check(closeColor({pixel[0], pixel[1], pixel[2], pixel[3]}, {255, 0, 0}),
+              "fullscreen presentation copies rendered mesh color to the window back buffer");
+    }
+
+    const auto readPresentedPixel = [](int x, int y) {
+        unsigned char pixel[4] = {};
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        return glm::ivec4(pixel[0], pixel[1], pixel[2], pixel[3]);
+    };
+    check(closeColor(readPresentedPixel(0, 0), {255, 0, 0}),
+          "scene without post-process configuration is presented unchanged");
+
+    renderer.onSceneLoaded(app, json{{"renderer", {{"postprocess", {{"enabled", false}}}}}});
+    check(renderer.renderToWindow(world, window) &&
+          closeColor(readPresentedPixel(width / 2, height / 2), {255, 0, 0}) &&
+          closeColor(readPresentedPixel(0, 0), {255, 0, 0}),
+          "disabled vignette presents both center and edges unchanged");
+
+    const json vignetteConfig = json::parse(R"({
+        "renderer": {
+            "postprocess": {
+                "enabled": true,
+                "fs": "shaders/postprocess.frag",
+                "uniforms": {
+                    "uVignetteStrength": 1.0,
+                    "uVignetteRadius": 0.2,
+                    "uVignetteSoftness": 0.1
+                }
+            }
+        }
+    })");
+    renderer.onSceneLoaded(app, vignetteConfig);
+    check(renderer.renderToWindow(world, window) &&
+          closeColor(readPresentedPixel(width / 2, height / 2), {255, 0, 0}) &&
+          closeColor(readPresentedPixel(0, 0), {0, 0, 0}),
+          "enabled vignette uses its configured strength, radius and softness uniforms");
+
+    const json zeroStrengthConfig = json::parse(R"({
+        "renderer": {
+            "postprocess": {
+                "enabled": true,
+                "uniforms": {
+                    "uVignetteStrength": 0.0,
+                    "uVignetteRadius": 0.2,
+                    "uVignetteSoftness": 0.1
+                }
+            }
+        }
+    })");
+    renderer.onSceneLoaded(app, zeroStrengthConfig);
+    check(renderer.renderToWindow(world, window) &&
+          closeColor(readPresentedPixel(0, 0), {255, 0, 0}),
+          "zero vignette strength produces an unchanged image");
+
+    bool invalidPostprocessRejected = false;
+    try {
+        renderer.onSceneLoaded(app, json::parse(R"({
+            "renderer": { "postprocess": { "enabled": true,
+                "uniforms": { "uVignetteStrength": "dark" } } }
+        })"));
+    } catch (const EngineError&) {
+        invalidPostprocessRejected = true;
+    }
+    check(invalidPostprocessRejected, "invalid post-process uniform types are rejected safely");
+
+    glfwSetWindowSize(window, 96, 48);
+    glfwPollEvents();
+    check(renderer.renderToWindow(world, window), "renderer succeeds after a window resize");
+    glfwGetFramebufferSize(window, &width, &height);
+    target = renderer.getSceneFramebuffer();
+    check(target && target->getWidth() == width && target->getHeight() == height && target->isComplete(),
+          "off-screen framebuffer follows resized framebuffer pixel dimensions");
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    check(viewport[2] == width && viewport[3] == height,
+          "default framebuffer viewport follows the resized window");
+
+    world.clear();
+    Entity* invalidCameraEntity = world.add();
+    invalidCameraEntity->localTransform.scale.x = 0.0f;
+    invalidCameraEntity->addComponent<CameraComponent>();
+    bool renderFailed = false;
+    try {
+        renderer.renderToWindow(world, window);
+    } catch (const EngineError&) {
+        renderFailed = true;
+    }
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    check(renderFailed && drawFramebuffer == 0 && readFramebuffer == 0 &&
+          viewport[2] == width && viewport[3] == height,
+          "framebuffer binding and viewport are restored when the scene pass throws");
+
+    const GLsizei previousWidth = target ? target->getWidth() : 0;
+    const GLsizei previousHeight = target ? target->getHeight() : 0;
+    check(!renderer.renderToWindow(world, nullptr), "null window is safely skipped");
+    check(target && target->getWidth() == previousWidth && target->getHeight() == previousHeight,
+          "skipping an invalid window leaves valid attachments unchanged");
+
+    Framebuffer zeroSizeCheck;
+    check(zeroSizeCheck.resize(8, 8) && !zeroSizeCheck.resize(0, 8) &&
+          zeroSizeCheck.getWidth() == 8 && zeroSizeCheck.getHeight() == 8,
+          "zero-sized resize does not allocate or discard valid attachments");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
+static void testBasicMaterialScene(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 72: basic tinted and textured scene ----\n");
+    const json scene = loadJsonFile("assets/scenes/test-materials.json");
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+
+    Entity* tintedEntity = world.findByName("tinted teal cube");
+    Entity* texturedEntity = world.findByName("textured checker cube");
+    auto* tintedRenderer = tintedEntity ? tintedEntity->getComponent<MeshRendererComponent>() : nullptr;
+    auto* texturedRenderer = texturedEntity ? texturedEntity->getComponent<MeshRendererComponent>() : nullptr;
+    check(tintedRenderer && tintedRenderer->mesh && tintedRenderer->material &&
+          dynamic_cast<TintedMaterial*>(tintedRenderer->material) &&
+          !dynamic_cast<TexturedMaterial*>(tintedRenderer->material),
+          "scene loads the left cube with its TintedMaterial and mesh");
+    check(texturedRenderer && texturedRenderer->mesh && texturedRenderer->material &&
+          dynamic_cast<TexturedMaterial*>(texturedRenderer->material),
+          "scene loads the right cube with its TexturedMaterial and mesh");
+
+    const bool rendered = renderer.renderToWindow(world, window);
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    check(rendered && target && target->isComplete(), "basic material scene renders through the existing framebuffer");
+    if (!rendered || !target || !target->isComplete()) return;
+
+    const int width = target->getWidth();
+    const int height = target->getHeight();
+    std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    int tintedPixelCount = 0;
+    int texturedPixelCount = 0;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const size_t offset = (static_cast<size_t>(y) * width + x) * 4;
+            const int red = pixels[offset + 0];
+            const int green = pixels[offset + 1];
+            const int blue = pixels[offset + 2];
+            if (x < width / 2 && red < 50 && green > 170 && blue > 210) ++tintedPixelCount;
+            if (x >= width / 2 && (std::abs(red - 6) > 10 || std::abs(green - 10) > 10 ||
+                                   std::abs(blue - 23) > 10)) ++texturedPixelCount;
+        }
+    }
+    check(tintedPixelCount > 20, "tinted teal cube produces visible pixels in the left half of the scene");
+    check(texturedPixelCount > 20, "textured checker cube produces visible pixels in the right half of the scene");
+}
+
+static void testMaterialSceneVariant(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 76: JSON-only material scene variant ----\n");
+    const json baseline = loadJsonFile("assets/scenes/test-materials.json");
+    const json variant = loadJsonFile("assets/scenes/test-materials-variant.json");
+    check(baseline.at("assets") == variant.at("assets"),
+          "variant keeps the baseline mesh, texture, shader, sampler and material asset declarations");
+
+    World world;
+    ForwardRenderer renderer;
+    loadScene(baseline, world, renderer, app);
+    Entity* baselineCamera = world.findByName("test camera");
+    Entity* baselineTinted = world.findByName("tinted teal cube");
+    Entity* baselineTextured = world.findByName("textured checker cube");
+    check(baselineCamera && baselineTinted && baselineTextured,
+          "baseline scene loads with its original camera and two objects");
+    const glm::vec3 baselineCameraPosition = baselineCamera
+        ? baselineCamera->localTransform.position : glm::vec3(0.0f);
+    renderer.onSceneUnloaded(app);
+
+    loadScene(variant, world, renderer, app);
+    Entity* variantCamera = world.findByName("test camera");
+    Entity* variantChecker = world.findByName("checker cube (variant left)");
+    Entity* variantTeal = world.findByName("teal cube (variant right)");
+    auto* checkerRenderer = variantChecker ? variantChecker->getComponent<MeshRendererComponent>() : nullptr;
+    auto* tealRenderer = variantTeal ? variantTeal->getComponent<MeshRendererComponent>() : nullptr;
+    check(variantCamera && variantChecker && variantTeal &&
+          variantCamera->localTransform.position != baselineCameraPosition,
+          "variant loads with its changed camera transform and objects");
+    check(checkerRenderer && dynamic_cast<TexturedMaterial*>(checkerRenderer->material) &&
+          tealRenderer && dynamic_cast<TintedMaterial*>(tealRenderer->material) &&
+          !dynamic_cast<TexturedMaterial*>(tealRenderer->material),
+          "variant swaps the existing textured and tinted material assignments");
+    check(variantChecker && variantTeal && variantChecker->localTransform.scale.x > variantTeal->localTransform.scale.x &&
+          variantChecker->localTransform.position.x < 0.0f && variantTeal->localTransform.position.x > 0.0f,
+          "variant places a larger textured cube left and a smaller tinted cube right");
+    check(variant.at("renderer").contains("postprocess") &&
+          variant.at("renderer").at("postprocess").at("enabled").get<bool>(),
+          "variant enables scene-configured post-processing without changing engine code");
+    check(renderer.renderToWindow(world, window), "variant scene renders through the existing application renderer");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
+static void testHierarchyScene(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 73: hierarchy scene follows parent transforms ----\n");
+    const json scene = loadJsonFile("assets/scenes/test-hierarchy.json");
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+
+    Entity* parent = world.findByName("movable group parent");
+    Entity* leftChild = world.findByName("left teal child");
+    Entity* rightChild = world.findByName("right checker child");
+    check(parent && leftChild && rightChild && leftChild->parent == parent && rightChild->parent == parent,
+          "scene loader attaches both rendered child entities to the group parent");
+    if (!parent || !leftChild || !rightChild) return;
+    check(leftChild->getComponent<MeshRendererComponent>() && rightChild->getComponent<MeshRendererComponent>(),
+          "both children have mesh renderer components");
+
+    const auto worldPosition = [](const Entity* entity) {
+        return glm::vec3(entity->getLocalToWorldMatrix() * glm::vec4(0, 0, 0, 1));
+    };
+    const glm::vec3 initialLeft = worldPosition(leftChild);
+    const glm::vec3 initialRight = worldPosition(rightChild);
+    check(glm::length(initialLeft - glm::vec3(-1.45f, 0.85f, 0.0f)) < 1e-4f &&
+          glm::length(initialRight - glm::vec3(1.45f, 0.85f, 0.0f)) < 1e-4f,
+          "children begin at their distinct local offsets in world space");
+
+    check(renderer.renderToWindow(world, window), "hierarchy scene renders before moving its parent");
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    if (!target || !target->isComplete()) {
+        check(false, "hierarchy scene framebuffer is complete");
+        return;
+    }
+    const int width = target->getWidth();
+    const int height = target->getHeight();
+    const auto readPixels = [&]() {
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        return pixels;
+    };
+    const auto tintedCentroidX = [&](const std::vector<unsigned char>& pixels) {
+        long long xSum = 0;
+        int count = 0;
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const size_t offset = (static_cast<size_t>(y) * width + x) * 4;
+                if (pixels[offset] < 50 && pixels[offset + 1] > 170 && pixels[offset + 2] > 210) {
+                    xSum += x;
+                    ++count;
+                }
+            }
+        }
+        return count > 0 ? static_cast<float>(xSum) / count : -1.0f;
+    };
+    const std::vector<unsigned char> beforeMove = readPixels();
+    const float initialTintedX = tintedCentroidX(beforeMove);
+    check(initialTintedX >= 0.0f, "the rendered image contains the tinted child before movement");
+
+    parent->localTransform.position = {1.0f, 0.0f, 0.0f};
+    const glm::vec3 translatedLeft = worldPosition(leftChild);
+    const glm::vec3 translatedRight = worldPosition(rightChild);
+    check(glm::length((translatedLeft - initialLeft) - glm::vec3(1, 0, 0)) < 1e-4f &&
+          glm::length((translatedRight - initialRight) - glm::vec3(1, 0, 0)) < 1e-4f,
+          "parent translation moves both child world positions by the same offset");
+    check(renderer.renderToWindow(world, window), "hierarchy scene renders after parent translation");
+    const std::vector<unsigned char> translatedPixels = readPixels();
+    const float movedTintedX = tintedCentroidX(translatedPixels);
+    check(movedTintedX > initialTintedX + 3.0f,
+          "parent translation moves the tinted child pixels right in the rendered image");
+
+    const float yaw = glm::radians(30.0f);
+    parent->localTransform.rotation.y = yaw;
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    const glm::vec3 expectedLeft(1.0f + c * -1.45f, 0.85f, -s * -1.45f);
+    const glm::vec3 expectedRight(1.0f + c * 1.45f, 0.85f, -s * 1.45f);
+    check(glm::length(worldPosition(leftChild) - expectedLeft) < 1e-4f &&
+          glm::length(worldPosition(rightChild) - expectedRight) < 1e-4f,
+          "parent yaw rotates both child offsets around the group origin");
+
+    renderer.collect(world);
+    bool rendererUsesUpdatedMatrices = true;
+    for (Entity* child : {leftChild, rightChild}) {
+        const auto* childRenderer = child->getComponent<MeshRendererComponent>();
+        bool found = false;
+        for (const RenderCommand& command : renderer.getOpaqueCommands()) {
+            if (command.material != childRenderer->material) continue;
+            found = true;
+            for (int column = 0; column < 4; ++column) {
+                for (int row = 0; row < 4; ++row) {
+                    rendererUsesUpdatedMatrices = rendererUsesUpdatedMatrices &&
+                        std::abs(command.localToWorld[column][row] - child->getLocalToWorldMatrix()[column][row]) < 1e-5f;
+                }
+            }
+        }
+        rendererUsesUpdatedMatrices = rendererUsesUpdatedMatrices && found;
+    }
+    check(rendererUsesUpdatedMatrices, "renderer commands use each child's updated parent-aware world matrix");
+    check(renderer.renderToWindow(world, window), "hierarchy scene renders after parent rotation");
+    check(readPixels() != translatedPixels, "parent rotation changes the rendered child image");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
+static void testSkyPostprocessScene(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 75: sky and vignette scene ----\n");
+    const json scene = loadJsonFile("assets/scenes/test-sky-postprocess.json");
+    const auto& rendererConfig = scene.at("renderer");
+    check(rendererConfig.contains("sky") && rendererConfig.at("sky").at("texture") == "night_sky" &&
+          rendererConfig.at("sky").at("sampler") == "sky",
+          "scene enables the existing night sky texture and sampler");
+    const auto& postprocess = rendererConfig.at("postprocess");
+    const auto& uniforms = postprocess.at("uniforms");
+    check(postprocess.at("enabled").get<bool>() && postprocess.at("fs") == "shaders/postprocess.frag" &&
+          std::abs(uniforms.at("uVignetteStrength").get<float>() - 0.8f) < 1e-6f &&
+          std::abs(uniforms.at("uVignetteRadius").get<float>() - 0.35f) < 1e-6f &&
+          std::abs(uniforms.at("uVignetteSoftness").get<float>() - 0.4f) < 1e-6f,
+          "scene enables the existing vignette shader with its configured parameters");
+
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+    check(world.findByName("test island ground") && world.findByName("left crystal") &&
+          world.findByName("center crystal") && world.findByName("right crystal"),
+          "scene loads the ground and all three foreground crystals");
+
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    const auto captureBackBuffer = [&]() {
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        return pixels;
+    };
+    check(renderer.renderToWindow(world, window), "sky scene renders with vignette enabled");
+    const std::vector<unsigned char> vignettePixels = captureBackBuffer();
+
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    bool skyPixelsVisible = false;
+    if (target && target->isComplete()) {
+        std::vector<unsigned char> scenePixels(static_cast<size_t>(width) * height * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, scenePixels.data());
+        int differingTopPixels = 0;
+        for (int y = height / 2; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const size_t offset = (static_cast<size_t>(y) * width + x) * 4;
+                if (std::abs(static_cast<int>(scenePixels[offset]) - 6) > 8 ||
+                    std::abs(static_cast<int>(scenePixels[offset + 1]) - 10) > 8 ||
+                    std::abs(static_cast<int>(scenePixels[offset + 2]) - 23) > 8) {
+                    ++differingTopPixels;
+                }
+            }
+        }
+        skyPixelsVisible = differingTopPixels > 100;
+    }
+    check(skyPixelsVisible, "night sky contributes visible pixels behind the foreground scene");
+
+    json withoutVignette = scene;
+    withoutVignette["renderer"]["postprocess"]["enabled"] = false;
+    renderer.onSceneLoaded(app, withoutVignette);
+    check(renderer.renderToWindow(world, window), "same sky scene renders with vignette disabled");
+    const std::vector<unsigned char> plainPixels = captureBackBuffer();
+    int darkenedChannels = 0;
+    bool onlyDarkened = true;
+    for (size_t i = 0; i < vignettePixels.size(); i += 4) {
+        for (size_t channel = 0; channel < 3; ++channel) {
+            const int withEffect = vignettePixels[i + channel];
+            const int withoutEffect = plainPixels[i + channel];
+            if (withEffect < withoutEffect) ++darkenedChannels;
+            if (withEffect > withoutEffect + 1) onlyDarkened = false;
+        }
+    }
+    check(onlyDarkened && darkenedChannels > 100,
+          "vignette darkens the final presentation while disabling it restores the unmodified scene");
+    const size_t centerOffset = (static_cast<size_t>(height / 2) * width + width / 2) * 4;
+    bool centerUnchanged = true;
+    for (size_t channel = 0; channel < 3; ++channel) {
+        centerUnchanged = centerUnchanged &&
+            std::abs(static_cast<int>(vignettePixels[centerOffset + channel]) - plainPixels[centerOffset + channel]) <= 1;
+    }
+    check(centerUnchanged, "vignette leaves the image center unchanged");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
+static void testResizeAndAspectSynchronization(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 80: resize and camera aspect synchronization ----\n");
+    const json scene = json::parse(R"({
+        "assets": {},
+        "world": [
+            { "name": "resize test camera", "components": [ { "type": "Camera", "cameraType": "perspective", "fovY": 60 } ] }
+        ],
+        "renderer": { "clearColor": [0.2, 0.4, 0.6, 1.0] }
+    })");
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+    Entity* cameraEntity = world.findByName("resize test camera");
+    CameraComponent* camera = cameraEntity ? cameraEntity->getComponent<CameraComponent>() : nullptr;
+    check(camera != nullptr, "resize scene loads its perspective camera");
+    if (!camera) return;
+
+    const std::vector<glm::ivec2> requestedSizes = {
+        {1280, 720}, {1600, 900}, {720, 1055}, {800, 800}
+    };
+    GLuint framebufferId = 0;
+    GLuint colorTextureId = 0;
+    for (const glm::ivec2 requested : requestedSizes) {
+        glfwSetWindowSize(window, requested.x, requested.y);
+        glfwPollEvents();
+
+        int pixelWidth = 0, pixelHeight = 0;
+        glfwGetFramebufferSize(window, &pixelWidth, &pixelHeight);
+        const std::string label = std::to_string(requested.x) + "x" + std::to_string(requested.y) +
+                                  " request (" + std::to_string(pixelWidth) + "x" +
+                                  std::to_string(pixelHeight) + " framebuffer pixels)";
+        check(pixelWidth > 0 && pixelHeight > 0, label + " has valid framebuffer pixels");
+        if (pixelWidth <= 0 || pixelHeight <= 0) continue;
+
+        check(renderer.renderToWindow(world, window), label + " renders successfully");
+        const Framebuffer* target = renderer.getSceneFramebuffer();
+        check(target && target->isComplete() && target->getWidth() == pixelWidth &&
+              target->getHeight() == pixelHeight,
+              label + " framebuffer dimensions and completeness match GLFW pixels");
+        if (!target || !target->isComplete()) continue;
+
+        if (framebufferId == 0) framebufferId = target->getFramebufferId();
+        if (colorTextureId == 0) colorTextureId = target->getColorTextureId();
+        check(target->getFramebufferId() == framebufferId && target->getColorTextureId() == colorTextureId,
+              label + " reuses the framebuffer and color texture while reallocating their storage");
+
+        GLint textureWidth = 0, textureHeight = 0;
+        glBindTexture(GL_TEXTURE_2D, target->getColorTextureId());
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &textureWidth);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &textureHeight);
+        check(textureWidth == pixelWidth && textureHeight == pixelHeight,
+              label + " color attachment storage matches the pixel dimensions");
+
+        GLint depthObjectType = 0, depthObjectName = 0;
+        glBindFramebuffer(GL_FRAMEBUFFER, target->getFramebufferId());
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depthObjectType);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+            GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &depthObjectName);
+        GLint depthWidth = 0, depthHeight = 0;
+        if (depthObjectType == GL_RENDERBUFFER) {
+            glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(depthObjectName));
+            glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &depthWidth);
+            glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &depthHeight);
+        }
+        check(depthObjectType == GL_RENDERBUFFER && depthWidth == pixelWidth && depthHeight == pixelHeight,
+              label + " depth renderbuffer storage matches the pixel dimensions");
+
+        GLint viewport[4] = {};
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        check(viewport[0] == 0 && viewport[1] == 0 && viewport[2] == pixelWidth && viewport[3] == pixelHeight,
+              label + " presentation viewport matches the framebuffer pixels");
+
+        const float aspect = static_cast<float>(pixelWidth) / static_cast<float>(pixelHeight);
+        const glm::mat4 projection = camera->getProjectionMatrix({pixelWidth, pixelHeight});
+        const float expectedXScale = 1.0f / (std::tan(glm::radians(camera->fovY) * 0.5f) * aspect);
+        const float expectedYScale = 1.0f / std::tan(glm::radians(camera->fovY) * 0.5f);
+        check(std::abs(projection[0][0] - expectedXScale) < 1e-4f &&
+              std::abs(projection[1][1] - expectedYScale) < 1e-4f,
+              label + " perspective projection uses the actual framebuffer aspect ratio");
+
+        unsigned char pixel[4] = {};
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        glReadPixels(pixelWidth / 2, pixelHeight / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        check(closeColor({pixel[0], pixel[1], pixel[2], pixel[3]}, {51, 102, 153}),
+              label + " presents a rendered frame after resizing");
+    }
+
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    const GLsizei preservedWidth = target ? target->getWidth() : 0;
+    const GLsizei preservedHeight = target ? target->getHeight() : 0;
+    const GLuint preservedFramebuffer = target ? target->getFramebufferId() : 0;
+    const GLuint preservedColor = target ? target->getColorTextureId() : 0;
+
+    glfwIconifyWindow(window);
+    glfwPollEvents();
+    int minimizedWidth = 0, minimizedHeight = 0;
+    glfwGetFramebufferSize(window, &minimizedWidth, &minimizedHeight);
+    if (minimizedWidth <= 0 || minimizedHeight <= 0) {
+        check(!renderer.renderToWindow(world, window), "zero-sized minimized framebuffer skips rendering");
+        check(target && target->isComplete() && target->getWidth() == preservedWidth &&
+              target->getHeight() == preservedHeight && target->getFramebufferId() == preservedFramebuffer &&
+              target->getColorTextureId() == preservedColor,
+              "minimizing preserves the last valid framebuffer and attachments");
+    } else {
+        std::printf("[SKIP] Hidden GLFW window did not expose zero framebuffer dimensions after iconification (%dx%d).\n",
+                    minimizedWidth, minimizedHeight);
+    }
+
+    glfwRestoreWindow(window);
+    glfwSetWindowSize(window, 800, 800);
+    glfwPollEvents();
+    int restoredWidth = 0, restoredHeight = 0;
+    glfwGetFramebufferSize(window, &restoredWidth, &restoredHeight);
+    check(restoredWidth > 0 && restoredHeight > 0 && renderer.renderToWindow(world, window),
+          "restoring to a square window resumes rendering");
+    target = renderer.getSceneFramebuffer();
+    check(target && target->isComplete() && target->getWidth() == restoredWidth &&
+          target->getHeight() == restoredHeight,
+          "restored framebuffer attachments match the current GLFW pixel dimensions");
+
+    Framebuffer zeroSizeGuard;
+    check(zeroSizeGuard.resize(32, 24), "zero-size guard creates a valid initial framebuffer");
+    const GLuint zeroGuardId = zeroSizeGuard.getFramebufferId();
+    const GLuint zeroGuardColor = zeroSizeGuard.getColorTextureId();
+    check(!zeroSizeGuard.resize(0, 0) && zeroSizeGuard.isComplete() &&
+          zeroSizeGuard.getWidth() == 32 && zeroSizeGuard.getHeight() == 24 &&
+          zeroSizeGuard.getFramebufferId() == zeroGuardId && zeroSizeGuard.getColorTextureId() == zeroGuardColor,
+          "zero-sized allocation request preserves existing framebuffer resources");
+
+    renderer.onSceneUnloaded(app);
+    world.clear();
+    clearAllAssets();
+}
+
+static bool matrixNear(const glm::mat4& actual, const glm::mat4& expected, float tolerance = 1e-5f) {
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            if (std::abs(actual[column][row] - expected[column][row]) > tolerance) return false;
+        }
+    }
+    return true;
+}
+
+static float projectedDepth(const glm::mat4& projection, float viewDistance) {
+    const glm::vec4 clip = projection * glm::vec4(0.0f, 0.0f, -viewDistance, 1.0f);
+    return clip.z / clip.w;
+}
+
+static void testCameraProjectionAndJson() {
+    std::printf("\n---- task 81: perspective and orthographic cameras ----\n");
+
+    World perspectiveWorld;
+    perspectiveWorld.deserialize(json::parse(R"([
+        { "name": "perspective camera", "position": [3, 2, 5], "rotation": [8, 23, 0],
+          "components": [ { "type": "Camera", "cameraType": "perspective", "fovY": 70, "near": 0.25, "far": 250 } ] }
+    ])"));
+    Entity* perspectiveEntity = perspectiveWorld.findByName("perspective camera");
+    CameraComponent* perspective = perspectiveEntity ? perspectiveEntity->getComponent<CameraComponent>() : nullptr;
+    check(perspective && perspective->getCameraType() == CameraType::Perspective &&
+          perspective->getFieldOfViewDegrees() == 70.0f && perspective->getNearPlane() == 0.25f &&
+          perspective->getFarPlane() == 250.0f,
+          "perspective JSON camera type, degree FOV, near and far values deserialize");
+    if (!perspective) return;
+
+    const float wideAspect = 16.0f / 9.0f;
+    const glm::mat4 perspectiveWide = perspective->getProjectionMatrix(wideAspect);
+    const glm::mat4 expectedPerspective = glm::perspective(glm::radians(70.0f), wideAspect, 0.25f, 250.0f);
+    check(matrixNear(perspectiveWide, expectedPerspective),
+          "perspective matrix matches GLM using FOV converted from degrees");
+    check(std::abs(perspectiveWide[1][1] - 1.0f / std::tan(glm::radians(35.0f))) < 1e-5f,
+          "perspective vertical scale uses the configured 70-degree vertical FOV");
+
+    const glm::mat4 perspectiveSquare = perspective->getProjectionMatrix(1.0f);
+    check(std::abs(perspectiveWide[0][0] - perspectiveSquare[0][0] / wideAspect) < 1e-5f &&
+          std::abs(perspectiveWide[1][1] - perspectiveSquare[1][1]) < 1e-6f,
+          "perspective aspect changes horizontal scale while preserving vertical FOV");
+    check(std::abs(projectedDepth(perspectiveWide, perspective->getNearPlane()) + 1.0f) < 1e-4f &&
+          std::abs(projectedDepth(perspectiveWide, perspective->getFarPlane()) - 1.0f) < 1e-4f,
+          "perspective near and far planes map to OpenGL NDC depth -1 and +1");
+
+    const glm::mat4 perspectiveView = perspective->getViewMatrix();
+    const glm::mat4 perspectiveVP = perspective->getViewProjectionMatrix(wideAspect);
+    check(matrixNear(perspectiveVP, perspectiveWide * perspectiveView) &&
+          matrixNear(perspective->getViewProjectionMatrix({1600, 900}),
+                     perspective->getProjectionMatrix({1600, 900}) * perspectiveView),
+          "perspective view-projection is projection multiplied by the parent-aware view matrix");
+
+    World orthographicWorld;
+    orthographicWorld.deserialize(json::parse(R"([
+        { "name": "orthographic camera", "position": [-2, 4, 6], "rotation": [0, -15, 0],
+          "components": [ { "type": "Camera", "cameraType": "orthographic", "orthoHeight": 8, "fovY": 60, "near": 0.5, "far": 50 } ] }
+    ])"));
+    Entity* orthographicEntity = orthographicWorld.findByName("orthographic camera");
+    CameraComponent* orthographic = orthographicEntity ? orthographicEntity->getComponent<CameraComponent>() : nullptr;
+    check(orthographic && orthographic->getCameraType() == CameraType::Orthographic &&
+          orthographic->getOrthographicHeight() == 8.0f && orthographic->getNearPlane() == 0.5f &&
+          orthographic->getFarPlane() == 50.0f,
+          "orthographic JSON camera type, height, near and far values deserialize");
+    if (!orthographic) return;
+
+    const float orthoAspect = 2.0f;
+    const glm::mat4 orthoWide = orthographic->getProjectionMatrix(orthoAspect);
+    const glm::mat4 expectedOrtho = glm::ortho(-8.0f, 8.0f, -4.0f, 4.0f, 0.5f, 50.0f);
+    check(matrixNear(orthoWide, expectedOrtho),
+          "orthographic projection uses height 8 and derives width 16 from aspect 2");
+    const glm::mat4 orthoSquare = orthographic->getProjectionMatrix(1.0f);
+    check(std::abs(orthoWide[0][0] - 0.125f) < 1e-6f && std::abs(orthoWide[1][1] - 0.25f) < 1e-6f &&
+          std::abs(orthoSquare[0][0] - orthoWide[0][0] * 2.0f) < 1e-6f &&
+          std::abs(orthoSquare[1][1] - orthoWide[1][1]) < 1e-6f,
+          "orthographic width expands with aspect ratio while height stays fixed");
+    orthographic->fovY = 110.0f;
+    check(matrixNear(orthographic->getProjectionMatrix(orthoAspect), orthoWide),
+          "orthographic projection does not use the perspective FOV");
+    check(std::abs(projectedDepth(orthoWide, orthographic->getNearPlane()) + 1.0f) < 1e-4f &&
+          std::abs(projectedDepth(orthoWide, orthographic->getFarPlane()) - 1.0f) < 1e-4f,
+          "orthographic near and far planes map to OpenGL NDC depth -1 and +1");
+    const glm::mat4 orthoView = orthographic->getViewMatrix();
+    check(matrixNear(orthographic->getViewProjectionMatrix(orthoAspect), orthoWide * orthoView),
+          "orthographic view-projection uses projection multiplied by view");
+
+    CameraComponent defaults;
+    defaults.deserialize(json::object());
+    check(defaults.getCameraType() == CameraType::Perspective && defaults.getFieldOfViewDegrees() == 60.0f &&
+          defaults.getOrthographicHeight() == 10.0f && defaults.getNearPlane() == 0.1f &&
+          defaults.getFarPlane() == 100.0f,
+          "omitted optional camera fields retain the documented defaults");
+
+    check(matrixNear(perspective->getProjectionMatrix(0.0f), perspective->getProjectionMatrix(1.0f)) &&
+          matrixNear(perspective->getProjectionMatrix(-2.0f), perspective->getProjectionMatrix(1.0f)) &&
+          matrixNear(perspective->getProjectionMatrix(std::numeric_limits<float>::quiet_NaN()),
+                     perspective->getProjectionMatrix(1.0f)),
+          "zero, negative and non-finite aspect ratios use the existing safe square fallback");
+
+    check(throwsWith([] { CameraComponent c; c.deserialize(json{{"fovY", 0.0f}}); }, "fovY") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"fovY", 180.0f}}); }, "fovY") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"fovY", -1.0f}}); }, "fovY"),
+          "zero, negative and 180-degree FOV values are rejected");
+    check(throwsWith([] { CameraComponent c; c.deserialize(json{{"orthoHeight", 0.0f}}); }, "orthoHeight") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"orthoHeight", -2.0f}}); }, "orthoHeight"),
+          "zero and negative orthographic heights are rejected");
+    check(throwsWith([] { CameraComponent c; c.deserialize(json{{"near", 0.0f}}); }, "near") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"near", -0.1f}}); }, "near") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"near", 2.0f}, {"far", 2.0f}}); }, "far") &&
+          throwsWith([] { CameraComponent c; c.deserialize(json{{"near", 3.0f}, {"far", 2.0f}}); }, "far"),
+          "nonpositive near planes and far planes not greater than near are rejected");
+    check(throwsWith([] {
+              CameraComponent c;
+              c.deserialize(json{{"fovY", std::numeric_limits<float>::infinity()}});
+          }, "fovY") &&
+          throwsWith([] {
+              CameraComponent c;
+              c.deserialize(json{{"orthoHeight", std::numeric_limits<float>::quiet_NaN()}});
+          }, "orthoHeight"),
+          "non-finite camera projection values are rejected");
+}
+
 static void testAspect() {
     std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
     World world;
@@ -397,9 +1263,17 @@ int main(int argc, char** argv) {
     try {
         testPipelineStateJson();
         testPipelineStateSetup();
+        testMeshTangentData();
         testMaterials();
         testSorting(app);
         testBlendResult(app);
+        testFramebufferPresentation(app, window);
+        testBasicMaterialScene(app, window);
+        testMaterialSceneVariant(app, window);
+        testHierarchyScene(app, window);
+        testSkyPostprocessScene(app, window);
+        testResizeAndAspectSynchronization(app, window);
+        testCameraProjectionAndJson();
         testAspect();
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());

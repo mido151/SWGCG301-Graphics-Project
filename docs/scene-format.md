@@ -154,7 +154,9 @@ A component type can only be used in a scene after it is registered with **one l
 | `Camera` | `cameraType` (`"perspective"` or `"orthographic"`), `fovY` (degrees), `orthoHeight`, `near`, `far` | Hesham (task 37) | Minimal version in `engine/components/` (by Rahma, for testing the renderer) |
 | `Mesh Renderer` | `mesh` (name), `material` (name) | Hesham (task 36) | Minimal version in `engine/components/` (by Rahma, for testing the renderer) |
 | `Free Camera Controller` | `rotationSensitivity`, `speed`, `speedupFactor`, `fovSensitivity` | Hesham (task 39) | Planned |
-| `Movement` | `linearVelocity` `[x, y, z]` per second, `angularVelocity` `[x, y, z]` degrees per second | Hesham (task 40) | Planned |
+| `Movement` | `linearVelocity` `[x, y, z]` per second, `angularVelocity` `[x, y, z]` degrees per second | Hesham (task 40) | **Done** |
+
+`Movement` is optional. Its velocities are applied in the entity's local transform by `MovementSystem` each frame, scaled by frame delta time. Angular velocity is specified in degrees per second and accumulated into the transform's radian rotation. Entities with parents move relative to those parents. Missing velocities default to zero.
 
 ---
 
@@ -167,7 +169,8 @@ Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoa
     "clearColor": [0.05, 0.07, 0.15, 1],
     "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] },
     "postprocess": {
-        "fs": "assets/shaders/postprocess/vignette.frag",
+        "enabled": true,
+        "fs": "shaders/postprocess.frag",
         "uniforms": { "uVignetteStrength": 0.6, "uVignetteRadius": 0.45, "uVignetteSoftness": 0.35 }
     }
 }
@@ -177,7 +180,20 @@ Systems receive the whole scene JSON when a scene is loaded (`System::onSceneLoa
 |---|---|---|
 | `clearColor` | Rahma (ForwardRenderer) | **Done**. Default `[0.05, 0.07, 0.15, 1]` |
 | `sky` | Nour (the SkyRenderer reads it) | **Done**: `SkyRenderer(json)`, created by the ForwardRenderer |
-| `postprocess` | Hesham (tasks 56 and 57) + Mohamed (task 69) | Planned. Leaving it out means no post-processing. |
+| `postprocess` | Hesham (tasks 56 and 57) + Mohamed (task 69) | **Done**. Leaving it out means no post-processing. `enabled` defaults to `true` when the object is present; strength defaults to `0` and radius/softness to `0.45`/`0.35`. |
+
+## JSON-only scene comparison (Task 76)
+
+`assets/scenes/test-materials.json` is the baseline: a teal tinted cube on the left and a checker-textured cube on the right. `assets/scenes/test-materials-variant.json` uses the same mesh, textures, shaders, sampler, and material definitions, but changes their placement and scale, swaps which cube uses each material, moves and turns the camera, changes the clear color, and enables a vignette.
+
+From the repository root, launch either file with the same already-built executable:
+
+```powershell
+.\build\Debug\SWGCG301-Graphics-Project.exe .\assets\scenes\test-materials.json
+.\build\Debug\SWGCG301-Graphics-Project.exe .\assets\scenes\test-materials-variant.json
+```
+
+For example, the variant moves the textured cube to the left and enlarges it, moves the tinted cube right and makes it smaller, adjusts the camera transform, and sets vignette uniforms under `renderer.postprocess`. These are JSON edits only. The command-line scene path selects either file, so both scenes run in the same executable without rebuilding the application.
 
 ---
 
