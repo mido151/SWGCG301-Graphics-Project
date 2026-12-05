@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
@@ -28,6 +29,7 @@
 #include "../engine/asset-loader.hpp"
 #include "../engine/common/errors.hpp"
 #include "../engine/components/camera.hpp"
+#include "../engine/components/mesh-renderer.hpp"
 #include "../engine/ecs/component-factory.hpp"
 #include "../engine/ecs/world.hpp"
 #include "../engine/material/material.hpp"
@@ -518,6 +520,53 @@ static void testFramebufferPresentation(Application& app, GLFWwindow* window) {
     clearAllAssets();
 }
 
+static void testBasicMaterialScene(Application& app, GLFWwindow* window) {
+    std::printf("\n---- task 72: basic tinted and textured scene ----\n");
+    const json scene = loadJsonFile("assets/scenes/test-materials.json");
+    World world;
+    ForwardRenderer renderer;
+    loadScene(scene, world, renderer, app);
+
+    Entity* tintedEntity = world.findByName("tinted teal cube");
+    Entity* texturedEntity = world.findByName("textured checker cube");
+    auto* tintedRenderer = tintedEntity ? tintedEntity->getComponent<MeshRendererComponent>() : nullptr;
+    auto* texturedRenderer = texturedEntity ? texturedEntity->getComponent<MeshRendererComponent>() : nullptr;
+    check(tintedRenderer && tintedRenderer->mesh && tintedRenderer->material &&
+          dynamic_cast<TintedMaterial*>(tintedRenderer->material) &&
+          !dynamic_cast<TexturedMaterial*>(tintedRenderer->material),
+          "scene loads the left cube with its TintedMaterial and mesh");
+    check(texturedRenderer && texturedRenderer->mesh && texturedRenderer->material &&
+          dynamic_cast<TexturedMaterial*>(texturedRenderer->material),
+          "scene loads the right cube with its TexturedMaterial and mesh");
+
+    const bool rendered = renderer.renderToWindow(world, window);
+    const Framebuffer* target = renderer.getSceneFramebuffer();
+    check(rendered && target && target->isComplete(), "basic material scene renders through the existing framebuffer");
+    if (!rendered || !target || !target->isComplete()) return;
+
+    const int width = target->getWidth();
+    const int height = target->getHeight();
+    std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target->getFramebufferId());
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    int tintedPixelCount = 0;
+    int texturedPixelCount = 0;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const size_t offset = (static_cast<size_t>(y) * width + x) * 4;
+            const int red = pixels[offset + 0];
+            const int green = pixels[offset + 1];
+            const int blue = pixels[offset + 2];
+            if (x < width / 2 && red < 50 && green > 170 && blue > 210) ++tintedPixelCount;
+            if (x >= width / 2 && (std::abs(red - 6) > 10 || std::abs(green - 10) > 10 ||
+                                   std::abs(blue - 23) > 10)) ++texturedPixelCount;
+        }
+    }
+    check(tintedPixelCount > 20, "tinted teal cube produces visible pixels in the left half of the scene");
+    check(texturedPixelCount > 20, "textured checker cube produces visible pixels in the right half of the scene");
+}
+
 static void testAspect() {
     std::printf("\n---- task 47: aspect ratio follows the window size ----\n");
     World world;
@@ -561,6 +610,7 @@ int main(int argc, char** argv) {
         testSorting(app);
         testBlendResult(app);
         testFramebufferPresentation(app, window);
+        testBasicMaterialScene(app, window);
         testAspect();
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());
