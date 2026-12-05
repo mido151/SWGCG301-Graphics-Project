@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../engine/common/errors.hpp"
+#include "../engine/app/input.hpp"
 #include "../engine/components/camera.hpp"
 #include "../engine/components/free-camera-controller.hpp"
 #include "../engine/ecs/component-factory.hpp"
@@ -214,6 +215,13 @@ int main() {
                   camera, std::numeric_limits<float>::quiet_NaN(), 1.0f) &&
               camera.fovY == fovBeforeInvalidScroll,
               "invalid scroll values are ignored safely");
+    }
+    {
+        Input input;
+        input.setCursorLocked(true);
+        check(!input.isCursorLocked(), "cursor lock request is safely ignored without an attached GLFW window");
+        input.setCursorLocked(false);
+        check(!input.isCursorLocked(), "cursor unlock request is safe without an attached GLFW window");
     }
 
     std::printf("Free camera controller tests: %d failure(s).\n", failures);

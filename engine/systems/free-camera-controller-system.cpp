@@ -58,7 +58,7 @@ namespace our {
 
     void FreeCameraControllerSystem::update(Application& app, World& world, float deltaTime) {
         const bool canMove = std::isfinite(deltaTime) && deltaTime > 0.0f;
-        const Input& input = app.getInput();
+        Input& input = app.getInput();
         glm::vec2 moveInput(0.0f);
         float verticalInput = 0.0f;
         if (input.isKeyDown(GLFW_KEY_D)) moveInput.x += 1.0f;
@@ -70,7 +70,21 @@ namespace our {
         const bool shiftHeld = input.isKeyDown(GLFW_KEY_LEFT_SHIFT) || input.isKeyDown(GLFW_KEY_RIGHT_SHIFT);
         const glm::vec2 scrollDelta = input.getScrollDelta();
 
-        const glm::vec2 mouseDelta = app.getInput().getMouseDelta();
+        bool hasFreeCamera = false;
+        for (const auto& entity : world.getEntities()) {
+            if (entity->getComponent<FreeCameraControllerComponent>() != nullptr &&
+                entity->getComponent<CameraComponent>() != nullptr) {
+                hasFreeCamera = true;
+                break;
+            }
+        }
+        bool cursorModeChanged = false;
+        if (hasFreeCamera && input.wasKeyPressed(GLFW_KEY_F1)) {
+            input.setCursorLocked(!input.isCursorLocked());
+            cursorModeChanged = true;
+        }
+
+        const glm::vec2 mouseDelta = cursorModeChanged ? glm::vec2(0.0f) : input.getMouseDelta();
         std::unordered_set<Entity*> activeControllers;
         for (const auto& entityPointer : world.getEntities()) {
             Entity& entity = *entityPointer;
