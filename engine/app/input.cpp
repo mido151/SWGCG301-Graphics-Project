@@ -26,9 +26,9 @@ namespace our {
         double x, y;
         glfwGetCursorPos(window, &x, &y);
         glm::vec2 position{float(x), float(y)};
-        mouseDelta = firstMouseRead ? glm::vec2(0.0f) : position - mousePosition;
+        mouseDelta = ignoreMouseFrames > 0 ? glm::vec2(0.0f) : position - mousePosition;
         mousePosition = position;
-        firstMouseRead = false;
+        if (ignoreMouseFrames > 0) --ignoreMouseFrames;
 
         scrollDelta = scrollAccumulated;     // everything scrolled since the last frame
         scrollAccumulated = glm::vec2(0.0f);
@@ -47,6 +47,6 @@ namespace our {
         if (!window || locked == cursorLocked) return;
         cursorLocked = locked;
         glfwSetInputMode(window, GLFW_CURSOR, locked ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-        firstMouseRead = true;   // the cursor jumps when the mode changes; ignore that jump
+        ignoreMouseFrames = 3;   // the cursor jumps when the mode changes; ignore that jump
     }
 }

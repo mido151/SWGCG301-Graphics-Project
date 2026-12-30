@@ -29,7 +29,7 @@ namespace our {
         std::array<bool, BUTTON_COUNT> buttonsNow{}, buttonsBefore{};
         glm::vec2 mousePosition{0.0f}, mouseDelta{0.0f};
         glm::vec2 scrollAccumulated{0.0f}, scrollDelta{0.0f};
-        bool firstMouseRead = true;                      // avoids a big jump on the first frame
+        int ignoreMouseFrames = 3;                     // the cursor jumps when the window opens or is locked; skip those frames
         bool cursorLocked = false;
 
         friend class Application;
