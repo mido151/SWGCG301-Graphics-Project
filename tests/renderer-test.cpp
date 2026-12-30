@@ -5,6 +5,8 @@
 //            into OpenGL (checked with glGet...), including resetting what the previous object set.
 //   Task 79: transparent objects are sorted far -> near in WORLD space, opaque near -> far, and
 //            two overlapping transparent planes produce the right pixel color.
+//   Phase 3: directional, point and spot lights on one object, the maps of the lit material, and
+//            a bot that plays the real level to the end.
 //   Also:    material factory errors, clears after masks were turned off (task 48), a scene
 //            with no camera (task 47), the aspect ratio after a resize (task 47).
 //
@@ -36,6 +38,10 @@
 #include "../engine/asset-loader.hpp"
 #include "../engine/common/errors.hpp"
 #include "../engine/components/camera.hpp"
+#include "../engine/components/collectible.hpp"
+#include "../engine/components/free-camera-controller.hpp"
+#include "../engine/components/light.hpp"
+#include "../engine/diagnostics/gpu-counter.hpp"
 #include "../engine/components/mesh-renderer.hpp"
 #include "../engine/ecs/component-factory.hpp"
 #include "../engine/ecs/world.hpp"
@@ -45,6 +51,8 @@
 #include "../engine/mesh/mesh-utils.hpp"
 #include "../engine/renderer/forward-renderer.hpp"
 #include "../engine/shader/shader.hpp"
+#include "../engine/systems/collision-system.hpp"
+#include "../engine/systems/game-system.hpp"
 #include "../engine/texture/sampler.hpp"
 #include "../engine/texture/texture2d.hpp"
 #include "../Rendering/Framebuffer.h"
@@ -395,7 +403,7 @@ static void testMaterials() {
           "TexturedMaterial supplies texture, sampler and alpha uniforms through Material setup");
 
     check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "type": "metal", "shader": "tinted" })"), "m"); },
-                     "Unknown material type 'metal' in material 'm'. Known types: textured, tinted"),
+                     "Unknown material type 'metal' in material 'm'. Known types: lit, textured, tinted"),
           "an unknown material type lists the known types");
     check(throwsWith([] { delete deserializeMaterial(json::parse(R"({ "type": "tinted", "shader": "nope" })"), "m"); },
                      "The shader 'nope' was not found"),
@@ -1242,6 +1250,187 @@ static void testAspect() {
 
 // ============================================================================
 
+// ============================================================================ Phase 3: lighting
+
+// A white floor seen from above by an orthographic camera, with any lights and material fields.
+static json litScene(const json& lights, const json& materialFields = json::object(), const json& ambient = {0, 0, 0}) {
+    json scene = json::parse(R"({
+        "assets": {
+            "shaders": { "lit": { "vs": "assets/shaders/lit.vert", "fs": "assets/shaders/lit.frag" } },
+            "textures": { "checker": "assets/textures/checker.png" },
+            "samplers": { "mip": { "MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR" } },
+            "meshes": { "plane": { "type": "plane" } },
+            "materials": { "floor": { "type": "lit", "shader": "lit", "sampler": "mip",
+                                      "pipelineState": { "depthTesting": { "enabled": true } } } }
+        },
+        "world": [
+            { "name": "camera", "position": [0, 5, 0], "rotation": [-90, 0, 0],
+              "components": [ { "type": "Camera", "cameraType": "orthographic", "orthoHeight": 8, "near": 0.1, "far": 20 } ] },
+            { "name": "floor", "scale": [8, 1, 8], "components": [ { "type": "Mesh Renderer", "mesh": "plane", "material": "floor" } ] }
+        ] })");
+    scene["assets"]["materials"]["floor"].update(materialFields);
+    scene["renderer"]["ambientLight"] = ambient;
+    for (const auto& light : lights) scene["world"].push_back(light);
+    return scene;
+}
+
+static json lightEntity(const char* name, json position, json rotation, json component) {
+    component["type"] = "Light";
+    return {{"name", name}, {"position", position}, {"rotation", rotation}, {"components", json::array({component})}};
+}
+
+static void testLighting(Application& app) {
+    while (glGetError() != GL_NO_ERROR) {}   // errors left by earlier tests are not ours
+    std::printf("\n---- Phase 3 (R1-R4): lit material and lights ----\n");
+    const int texturesBefore = GPUCounter::textures;
+    World world;
+    ForwardRenderer renderer;
+    Offscreen target({80, 80});
+    // World (x, z) on the floor -> pixel. The view is 8 units = 80 pixels; up on the screen is -z.
+    auto at = [&](float x, float z) { return target.pixel(int(40 + x * 10), int(40 - z * 10)); };
+    auto draw = [&](const json& scene) {
+        loadScene(scene, world, renderer, app);
+        glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+        renderer.render(world, target.size);
+    };
+    const json down = {-90, 0, 0};
+    const json red = lightEntity("red moon", {0, 0, 0}, down, {{"lightType", "directional"}, {"color", {0.4, 0, 0}}});
+    const json green = lightEntity("green lamp", {-2, 1, 0}, {0, 0, 0}, {{"lightType", "point"}, {"color", {0, 0.8, 0}}, {"attenuation", {1, 0, 1}}});
+    const json blue = lightEntity("blue spot", {2, 2, 0}, down, {{"lightType", "spot"}, {"color", {0, 0, 0.8}}, {"attenuation", {1, 0, 0}}, {"coneAngles", {15, 25}}});
+
+    draw(litScene(json::array(), json::object(), {0.2, 0.4, 0.6}));
+    check(closeColor(target.center(), {51, 102, 153}), "no lights: only \"ambientLight\" " + str(target.center()));
+    check(renderer.getLights().empty(), "and the renderer found 0 lights");
+
+    draw(litScene(json::array({red})));
+    check(closeColor(target.center(), {102, 0, 0}) && closeColor(at(3, 3), {102, 0, 0}), "directional light: the same everywhere " + str(target.center()));
+
+    draw(litScene(json::array({green})));
+    glm::ivec4 under = at(-2, 0), far_ = at(2, 0);
+    check(closeColor(under, {0, 102, 0}, 4), "point light: 0.8 / (1 + 1 * 1^2) right under it " + str(under));
+    check(far_.g < 15 && under.g > 80, "and it fades with distance " + str(far_));
+
+    draw(litScene(json::array({blue})));
+    check(closeColor(at(2, 0), {0, 0, 204}, 4), "spot light: full inside the inner cone " + str(at(2, 0)));
+    check(closeColor(at(2, 1.5f), {0, 0, 0}) && closeColor(at(-2, 0), {0, 0, 0}), "and nothing outside the outer cone");
+
+    draw(litScene(json::array({red, green, blue})));
+    check(renderer.getLights().size() == 3, "three lights of different types are collected");
+    glm::ivec4 left = at(-2, 0), right = at(2, 0);
+    check(std::abs(left.r - 102) < 4 && left.g > 80 && right.b > 180 && std::abs(right.r - 102) < 4,
+          "all of them light the SAME object: left " + str(left) + ", right " + str(right));
+
+    // A light is a child: it moves with its parent and disappears with it.
+    world.markForRemoval(world.findByName("blue spot"));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+    renderer.render(world, target.size);
+    check(renderer.getLights().size() == 2 && at(2, 0).b < 10, "a light that is marked for removal goes out in the same frame");
+
+    // Turning the floor over: its normal points away from the light.
+    json flipped = litScene(json::array({red}));
+    flipped["world"][1]["rotation"] = {180, 0, 0};
+    draw(flipped);
+    check(closeColor(target.center(), {0, 0, 0}), "a surface that faces away from the light stays dark (normal matrix)");
+
+    // R3: the maps.
+    draw(litScene(json::array(), {{"emission", "checker"}}));
+    check(target.center().r + at(1, 1).r + at(0.3f, 1).r > 0, "the emission map glows without any light");
+    draw(litScene(json::array(), {{"ambientOcclusion", "checker"}}, {1, 1, 1}));
+    int darkest = 255, brightest = 0;
+    for (int x = 4; x < 80; x += 4) { int r = target.pixel(x, 22).r; darkest = std::min(darkest, r); brightest = std::max(brightest, r); }
+    check(brightest - darkest > 30, "the ambient occlusion map darkens ambient light");
+    const auto* lit = dynamic_cast<LitMaterial*>(AssetLoader<Material>::get("floor"));
+    check(lit && lit->isLit() && lit->maps[LitMaterial::ALBEDO] == lit->maps[LitMaterial::ROUGHNESS] &&
+          lit->maps[LitMaterial::SPECULAR] == lit->maps[LitMaterial::EMISSION] && lit->maps[LitMaterial::ALBEDO] != lit->maps[LitMaterial::EMISSION],
+          "missing maps share one white and one black 1x1 texture");
+
+    // More than 16 lights must not break the shader.
+    json many = json::array();
+    for (int i = 0; i < 20; ++i) many.push_back(lightEntity("extra", {0, 0, 0}, down, {{"lightType", "directional"}, {"color", {0.01, 0, 0}}}));
+    draw(litScene(many));
+    check(int(renderer.getLights().size()) == ForwardRenderer::MAX_LIGHTS, "20 lights: only the first 16 are used, with a warning");
+    check(throwsWith([&] { loadScene(litScene(json::array(), json::object(), {1, 2}), world, renderer, app); }, "ambientLight"), "a wrong \"ambientLight\" gives a clear error");
+
+    // H4
+    json vignette = litScene(json::array({red}));
+    vignette["renderer"]["postprocess"] = {{"uniforms", {{"uVignetteStrength", 0.3}}}};
+    loadScene(vignette, world, renderer, app);
+    check(std::abs(renderer.getVignetteStrength() - 0.3f) < 1e-5f, "the vignette strength is read from the scene");
+    renderer.setVignetteStrength(5.0f);
+    check(renderer.getVignetteStrength() == 1.0f, "the game can change it, and it stays between 0 and 1");
+    loadScene(vignette, world, renderer, app);
+    check(std::abs(renderer.getVignetteStrength() - 0.3f) < 1e-5f, "loading a scene puts it back");
+
+    world.clear();
+    renderer.onSceneUnloaded(app);
+    clearAllAssets();
+    check(GPUCounter::textures <= texturesBefore, "unloading frees the default textures too");
+    check(glGetError() == GL_NO_ERROR, "no OpenGL errors");
+}
+
+// Every Phase 3 scene loads and draws, and a simple "bot" can finish the real level in time.
+static void testPhase3Scenes(Application& app) {
+    std::printf("\n---- Phase 3 (M4): the scene files ----\n");
+    World world;
+    ForwardRenderer renderer;
+    GameSystem game;
+    Offscreen target({160, 90});
+    for (const char* name : {"nour-lighting", "test-lighting", "win", "lose", "crystal-collector"}) {
+        const json scene = loadJsonFile(std::string("assets/scenes/") + name + ".json");
+        loadScene(scene, world, renderer, app);
+        game.start(world, scene);
+        glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+        renderer.render(world, target.size);
+        check(glGetError() == GL_NO_ERROR && !renderer.getLights().empty() && int(renderer.getLights().size()) <= ForwardRenderer::MAX_LIGHTS,
+              std::string(name) + ".json: draws, " + std::to_string(renderer.getLights().size()) + " lights");
+        const json rules = scene.value("game", json::object());
+        for (const char* field : {"winScene", "loseScene", "nextScene"})
+            if (rules.contains(field)) check(std::filesystem::exists(rules[field].get<std::string>()), std::string("  its ") + field + " exists");
+    }
+
+    // Walk to the nearest crystal, around obstacles, with the real collision and game code.
+    Entity* player = findPlayer(world);
+    const float speed = player->getComponent<FreeCameraControllerComponent>()->speed, dt = 1.0f / 60.0f;
+    const float startHeight = player->localTransform.position.y;
+    float side = 0.0f;   // seconds left of a side step after getting stuck
+    bool insideWalls = true;
+    while (game.getStatus() == GameStatus::Playing) {
+        glm::vec3& p = player->localTransform.position;
+        glm::vec3 best(0.0f);
+        float bestDistance = 1e9f;
+        for (const auto& e : world.getEntities()) {
+            if (!e->getComponent<CollectibleComponent>()) continue;
+            glm::vec3 d = e->localTransform.position - p;
+            d.y = 0;
+            if (glm::length(d) < bestDistance) { bestDistance = glm::length(d); best = d; }
+        }
+        glm::vec3 direction = glm::normalize(best);
+        if (side > 0.0f) { direction = glm::vec3(-direction.z, 0, direction.x); side -= dt; }
+        const glm::vec3 before = p;
+        p += direction * speed * dt;
+        CollisionSystem::resolve(world);
+        if (glm::length(p - before) < 0.3f * speed * dt) side = 0.3f;
+        if (std::abs(p.x) > 24.0f || std::abs(p.z) > 24.0f) insideWalls = false;
+        game.step(world, dt);
+        world.deleteMarkedEntities();
+    }
+    check(game.getStatus() == GameStatus::Won, "a bot that only WALKS wins the real level: " + std::to_string(game.getCollected()) + " of " +
+          std::to_string(game.getTotal()) + " crystals, " + std::to_string(int(game.getTimeLeft())) + " s left");
+    check(insideWalls && player->localTransform.position.y == startHeight, "and it never left the island or changed height");
+
+    // Walk into the edge of the island.
+    for (int i = 0; i < 1200; ++i) {
+        player->localTransform.position += glm::vec3(1, 0, 0.2f) * speed * dt;
+        CollisionSystem::resolve(world);
+    }
+    check(std::abs(player->localTransform.position.x) < 24.0f, "the invisible walls keep the player on the island");
+    renderer.render(world, target.size);
+    check(renderer.getLights().size() == 3, "after collecting everything only the moon and the two lantern lights are left");
+
+    world.clear();
+    renderer.onSceneUnloaded(app);
+}
+
 int main(int argc, char** argv) {
     (void)argc; (void)argv;
     goToExecutableFolder();   // assets/ is next to the exe
@@ -1275,6 +1464,8 @@ int main(int argc, char** argv) {
         testResizeAndAspectSynchronization(app, window);
         testCameraProjectionAndJson();
         testAspect();
+        testLighting(app);
+        testPhase3Scenes(app);
     } catch (const std::exception& e) {
         std::printf("[FAIL] unexpected error: %s\n", e.what());
         ++failures;

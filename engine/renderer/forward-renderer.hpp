@@ -24,6 +24,10 @@
 //       "clearColor": [0.05, 0.07, 0.15, 1],
 //       "sky": { "texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1] }   <- Nour's SkyRenderer
 //   }
+// Phase 3 (R2): collect() also gathers every entity with a Light component, and lit materials get
+// the lights, the camera position and "ambientLight" from the "renderer" section.
+// Phase 3 (H4): setVignetteStrength() lets the game darken the screen edges while it runs.
+//
 // Task 54 renders each scene into the reusable framebuffer and presents it with the existing
 // post-process shader and fullscreen triangle. Task 57 will add configurable effect settings.
 // ---------------------------------------------------------------------------------------------
@@ -43,6 +47,7 @@ struct GLFWwindow;
 namespace our {
 
     class Entity; class Mesh; class Material; class CameraComponent; class SkyRenderer; class ShaderProgram;
+    class LightComponent;
 
     // Everything needed to draw one object, collected once per frame.
     struct RenderCommand {
@@ -82,10 +87,21 @@ namespace our {
         glm::vec4 clearColor = {0.05f, 0.07f, 0.15f, 1.0f};
         bool warnedNoCamera = false;
 
+        // Phase 3, R2: light that reaches everything, and the lights found in this frame.
+        glm::vec3 ambientLight = {0.05f, 0.05f, 0.1f};
+        std::vector<LightComponent*> lights;
+        bool warnedTooManyLights = false;
+
+        void sendLights(ShaderProgram& shader, const glm::vec3& cameraPosition) const;
+        void drawCommand(const RenderCommand& command, const glm::mat4& viewProjection,
+                         const glm::vec3& cameraPosition, ShaderProgram*& litShaderReady) const;
+
         std::vector<RenderCommand> opaqueCommands;        // kept between frames to avoid reallocating
         std::vector<RenderCommand> transparentCommands;
 
     public:
+        static constexpr int MAX_LIGHTS = 16;   // must match MAX_LIGHTS in lit.frag
+
         ForwardRenderer();
         ~ForwardRenderer() override;
 
@@ -105,6 +121,13 @@ namespace our {
         // Task 41-43, exposed for the tests: fills the two lists. Returns the camera that was
         // found (the first entity with a CameraComponent), or nullptr if there is none.
         CameraComponent* collect(World& world);
+        const std::vector<LightComponent*>& getLights() const { return lights; }
+
+        // Phase 3, H4: 0 = no dark edges, 1 = black edges. Turns post-processing on if it was off.
+        // Loading a scene sets it back to the value in the scene file.
+        void setVignetteStrength(float strength);
+        float getVignetteStrength() const { return postprocessSettings.enabled ? postprocessSettings.vignetteStrength : 0.0f; }
+
         const std::vector<RenderCommand>& getOpaqueCommands() const { return opaqueCommands; }
         const std::vector<RenderCommand>& getTransparentCommands() const { return transparentCommands; }
     };

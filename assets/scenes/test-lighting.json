@@ -1,0 +1,68 @@
+{
+    "assets": {
+        "shaders": {
+            "lit": {"vs": "assets/shaders/lit.vert", "fs": "assets/shaders/lit.frag"}
+        },
+        "textures": {
+            "ground": "assets/textures/ground.png",
+            "ground_specular": "assets/textures/ground_specular.png",
+            "ground_roughness": "assets/textures/ground_roughness.png",
+            "ground_ao": "assets/textures/ground_ao.png",
+            "rock_albedo": "assets/textures/rock_albedo.png",
+            "rock_specular": "assets/textures/rock_specular.png",
+            "rock_roughness": "assets/textures/rock_roughness.png",
+            "rock_ao": "assets/textures/rock_ao.png",
+            "tree_albedo": "assets/textures/tree_albedo.png",
+            "crystal": "assets/textures/crystal.png",
+            "crystal_emission": "assets/textures/crystal_emission.png",
+            "night_sky": "assets/textures/night_sky.png"
+        },
+        "samplers": {
+            "default": {"MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_REPEAT", "MAX_ANISOTROPY": 16},
+            "sky": {"MIN_FILTER": "GL_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_CLAMP_TO_EDGE"}
+        },
+        "meshes": {
+            "ground": {"type": "plane", "uvScale": 8},
+            "crystal": "assets/models/crystal.obj",
+            "rock": "assets/models/rock.obj",
+            "tree": "assets/models/tree.obj"
+        },
+        "materials": {
+            "ground": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "ground", "specular": "ground_specular", "roughness": "ground_roughness", "ambientOcclusion": "ground_ao", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "rock": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "rock_albedo", "specular": "rock_specular", "roughness": "rock_roughness", "ambientOcclusion": "rock_ao", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "tree": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "tree_albedo", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "crystal": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "crystal", "emission": "crystal_emission", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "plain": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "rock_albedo", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}}
+        }
+    },
+    "world": [
+        { "name": "camera", "position": [0, 2.4, 6.5], "rotation": [-14, 0, 0],
+          "components": [ {"type": "Camera", "cameraType": "perspective", "fovY": 60, "near": 0.1, "far": 120},
+                          {"type": "Free Camera Controller", "speed": 5, "rotationSensitivity": 0.003} ] },
+        { "name": "ground", "scale": [24, 1, 24],
+          "components": [ {"type": "Mesh Renderer", "mesh": "ground", "material": "ground"} ] },
+        { "name": "rock", "position": [0, 0, 0], "rotation": [0, 25, 0], "scale": [1.6, 1.6, 1.6],
+          "components": [ {"type": "Mesh Renderer", "mesh": "rock", "material": "rock"} ] },
+        { "name": "tree", "position": [-4, 0, -2.5], "rotation": [0, 0, 0], "scale": [1.2, 1.2, 1.2],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "plain rock (only albedo)", "position": [3.6, 0, -0.5],
+          "components": [ {"type": "Mesh Renderer", "mesh": "rock", "material": "plain"} ] },
+        { "name": "crystal", "position": [-2.6, 0, 1.2],
+          "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                          {"type": "Movement", "angularVelocity": [0, 45, 0]} ] },
+        { "name": "blue moon (directional)", "rotation": [-45, -50, 0],
+          "components": [ {"type": "Light", "lightType": "directional", "color": [0.15, 0.25, 0.8]} ] },
+        { "name": "green lamp (point)", "position": [2, 1.6, 1.4],
+          "components": [ {"type": "Light", "lightType": "point", "color": [0.2, 1.0, 0.3], "attenuation": [1, 0.2, 0.2]} ] },
+        { "name": "red spot pivot",
+          "components": [ {"type": "Movement", "angularVelocity": [0, 30, 0]} ],
+          "children": [
+              { "name": "red lamp (spot)", "position": [0, 4.5, 2.2], "rotation": [-65, 0, 0],
+                "components": [ {"type": "Light", "lightType": "spot", "color": [2.2, 0.3, 0.2], "attenuation": [1, 0.05, 0.02], "coneAngles": [14, 24]} ] }
+          ] }
+    ],
+    "renderer": {
+        "ambientLight": [0.05, 0.05, 0.08],
+        "sky": {"texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1]}
+    }
+}

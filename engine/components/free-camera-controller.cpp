@@ -32,6 +32,12 @@ namespace our {
         const float newSpeedupFactor = readControllerNumber(data, "speedupFactor", speedupFactor);
         const float newFovSensitivity = readControllerNumber(data, "fovSensitivity", fovSensitivity);
 
+        bool newWalk = walk;
+        if (data.contains("walk")) {
+            if (!data["walk"].is_boolean()) fail("Free Camera Controller field 'walk' must be true or false. Got: " + data["walk"].dump());
+            newWalk = data["walk"].get<bool>();
+        }
+
         if (newSpeed < 0.0f) fail("Free Camera Controller field 'speed' cannot be negative.");
         if (newRotationSensitivity < 0.0f) fail("Free Camera Controller field 'rotationSensitivity' cannot be negative.");
         if (newSpeedupFactor < 1.0f) fail("Free Camera Controller field 'speedupFactor' must be at least 1.");
@@ -41,5 +47,6 @@ namespace our {
         rotationSensitivity = newRotationSensitivity;
         speedupFactor = newSpeedupFactor;
         fovSensitivity = newFovSensitivity;
+        walk = newWalk;
     }
 }

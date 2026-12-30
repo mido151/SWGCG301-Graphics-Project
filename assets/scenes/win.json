@@ -1,0 +1,134 @@
+{
+    "assets": {
+        "shaders": {
+            "lit": {"vs": "assets/shaders/lit.vert", "fs": "assets/shaders/lit.frag"},
+            "textured": {"vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag"}
+        },
+        "textures": {
+            "ground": "assets/textures/ground.png",
+            "ground_specular": "assets/textures/ground_specular.png",
+            "ground_roughness": "assets/textures/ground_roughness.png",
+            "ground_ao": "assets/textures/ground_ao.png",
+            "rock_albedo": "assets/textures/rock_albedo.png",
+            "rock_specular": "assets/textures/rock_specular.png",
+            "rock_roughness": "assets/textures/rock_roughness.png",
+            "rock_ao": "assets/textures/rock_ao.png",
+            "tree_albedo": "assets/textures/tree_albedo.png",
+            "crystal": "assets/textures/crystal.png",
+            "crystal_emission": "assets/textures/crystal_emission.png",
+            "night_sky": "assets/textures/night_sky.png",
+            "text": "assets/textures/text_win.png"
+        },
+        "samplers": {
+            "default": {"MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_REPEAT", "MAX_ANISOTROPY": 16},
+            "sky": {"MIN_FILTER": "GL_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_CLAMP_TO_EDGE"}
+        },
+        "meshes": {
+            "ground": {"type": "plane", "uvScale": 12},
+            "crystal": "assets/models/crystal.obj",
+            "rock": "assets/models/rock.obj",
+            "tree": "assets/models/tree.obj",
+            "sign": {"type": "plane"}
+        },
+        "materials": {
+            "ground": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "ground", "specular": "ground_specular", "roughness": "ground_roughness", "ambientOcclusion": "ground_ao", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "rock": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "rock_albedo", "specular": "rock_specular", "roughness": "rock_roughness", "ambientOcclusion": "rock_ao", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "tree": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "tree_albedo", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "crystal": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "crystal", "emission": "crystal_emission", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "text": {"type": "textured", "shader": "textured", "texture": "text", "sampler": "sky", "transparent": true, "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}, "blending": {"enabled": true}, "depthMask": false}}
+        }
+    },
+    "world": [
+        { "name": "camera", "position": [0, 1.9, 6], "rotation": [4, 0, 0],
+          "components": [ {"type": "Camera", "cameraType": "perspective", "fovY": 60, "near": 0.1, "far": 120} ] },
+        { "name": "moon", "rotation": [-40, 35, 0],
+          "components": [ {"type": "Light", "lightType": "directional", "color": [0.28, 0.33, 0.55]} ] },
+        { "name": "text", "position": [0, 3.1, 1.5], "rotation": [90, 0, 0], "scale": [4.4, 1, 2.2],
+          "components": [ {"type": "Mesh Renderer", "mesh": "sign", "material": "text"} ] },
+        { "name": "island", "scale": [40, 1, 40],
+          "components": [ {"type": "Mesh Renderer", "mesh": "ground", "material": "ground"} ] },
+        { "name": "crystal ring", "position": [0, 0, -1.5],
+          "components": [ {"type": "Movement", "angularVelocity": [0, 18, 0]} ],
+          "children": [
+              { "name": "crystal 1", "position": [0.0, 0.15, 3.4], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 1 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [0.59, 0.91, 1.3], "attenuation": [1, 0.35, 0.45]} ] }
+                ] },
+              { "name": "crystal 2", "position": [2.4, 0.15, 2.4], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 2 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [1.3, 0.65, 0.98], "attenuation": [1, 0.35, 0.45]} ] }
+                ] },
+              { "name": "crystal 3", "position": [3.4, 0.15, 0.0], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 3 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [0.52, 1.3, 1.1], "attenuation": [1, 0.35, 0.45]} ] }
+                ] },
+              { "name": "crystal 4", "position": [2.4, 0.15, -2.4], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 4 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [1.04, 0.59, 1.3], "attenuation": [1, 0.35, 0.45]} ] }
+                ] },
+              { "name": "crystal 5", "position": [0.0, 0.15, -3.4], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 5 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [0.59, 0.91, 1.3], "attenuation": [1, 0.35, 0.45]} ] }
+                ] },
+              { "name": "crystal 6", "position": [-2.4, 0.15, -2.4], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 6 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [1.3, 0.65, 0.98], "attenuation": [1, 0.35, 0.45]} ] }
+                ] },
+              { "name": "crystal 7", "position": [-3.4, 0.15, -0.0], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 7 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [0.52, 1.3, 1.1], "attenuation": [1, 0.35, 0.45]} ] }
+                ] },
+              { "name": "crystal 8", "position": [-2.4, 0.15, 2.4], "scale": [0.8, 0.8, 0.8],
+                "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                                {"type": "Movement", "angularVelocity": [0, 50, 0]} ],
+                "children": [
+                    { "name": "crystal 8 glow", "position": [0, 1.2, 0],
+                      "components": [ {"type": "Light", "lightType": "point", "color": [1.04, 0.59, 1.3], "attenuation": [1, 0.35, 0.45]} ] }
+                ] }
+          ] },
+        { "name": "big crystal", "position": [0, 0, -1.5], "scale": [1.6, 2.2, 1.6],
+          "components": [ {"type": "Mesh Renderer", "mesh": "crystal", "material": "crystal"},
+                          {"type": "Movement", "angularVelocity": [0, -30, 0]} ] },
+        { "name": "tree 1", "position": [-6, 0, -5], "rotation": [0, 0, 0], "scale": [1.4, 1.4, 1.4],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "tree 2", "position": [6.5, 0, -6], "rotation": [0, 67, 0], "scale": [1.5, 1.5, 1.5],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "tree 3", "position": [-3, 0, -9], "rotation": [0, 134, 0], "scale": [1.3, 1.3, 1.3],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "tree 4", "position": [3.5, 0, -10], "rotation": [0, 201, 0], "scale": [1.6, 1.6, 1.6],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "rock 5", "position": [-4.8, 0, 1], "rotation": [0, 268, 0], "scale": [1.0, 1.0, 1.0],
+          "components": [ {"type": "Mesh Renderer", "mesh": "rock", "material": "rock"} ] },
+        { "name": "rock 6", "position": [5, 0, 0.5], "rotation": [0, 335, 0], "scale": [1.2, 1.2, 1.2],
+          "components": [ {"type": "Mesh Renderer", "mesh": "rock", "material": "rock"} ] }
+    ],
+    "renderer": {
+        "ambientLight": [0.12, 0.12, 0.2],
+        "sky": {"texture": "night_sky", "sampler": "sky", "tint": [1, 1, 1, 1]},
+        "postprocess": {"enabled": true, "fs": "shaders/postprocess.frag", "uniforms": {"uVignetteStrength": 0.3, "uVignetteRadius": 0.35, "uVignetteSoftness": 0.4}}
+    },
+    "game": {
+        "nextScene": "assets/scenes/crystal-collector.json"
+    }
+}

@@ -47,9 +47,15 @@ namespace our {
     }
 
     void FreeCameraControllerSystem::onSceneLoaded(Application& app, const nlohmann::json& sceneData) {
-        (void)app;
         (void)sceneData;
         lookStates.clear();
+        // Phase 3 (H2): a walking player looks around with a locked mouse. Other scenes free it.
+        bool walking = false;
+        for (const auto& entity : app.getWorld().getEntities()) {
+            const auto* controller = entity->getComponent<FreeCameraControllerComponent>();
+            if (controller && controller->walk) walking = true;
+        }
+        app.getInput().setCursorLocked(walking);
     }
 
     void FreeCameraControllerSystem::onSceneUnloaded(Application& app) {
@@ -113,7 +119,7 @@ namespace our {
                                 state.yawDegrees, state.pitchDegrees);
             }
             if (canMove) {
-                applyMovement(entity, moveInput, verticalInput, state.yawDegrees,
+                applyMovement(entity, moveInput, controller->walk ? 0.0f : verticalInput, state.yawDegrees,
                               effectiveMovementSpeed(controller->speed, controller->speedupFactor, shiftHeld),
                               deltaTime);
             }

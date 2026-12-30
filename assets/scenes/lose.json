@@ -1,0 +1,71 @@
+{
+    "assets": {
+        "shaders": {
+            "lit": {"vs": "assets/shaders/lit.vert", "fs": "assets/shaders/lit.frag"},
+            "textured": {"vs": "assets/shaders/textured.vert", "fs": "assets/shaders/textured.frag"}
+        },
+        "textures": {
+            "ground": "assets/textures/ground.png",
+            "ground_specular": "assets/textures/ground_specular.png",
+            "ground_roughness": "assets/textures/ground_roughness.png",
+            "ground_ao": "assets/textures/ground_ao.png",
+            "rock_albedo": "assets/textures/rock_albedo.png",
+            "rock_specular": "assets/textures/rock_specular.png",
+            "rock_roughness": "assets/textures/rock_roughness.png",
+            "rock_ao": "assets/textures/rock_ao.png",
+            "tree_albedo": "assets/textures/tree_albedo.png",
+            "night_sky": "assets/textures/night_sky.png",
+            "text": "assets/textures/text_lose.png"
+        },
+        "samplers": {
+            "default": {"MIN_FILTER": "GL_LINEAR_MIPMAP_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_REPEAT", "MAX_ANISOTROPY": 16},
+            "sky": {"MIN_FILTER": "GL_LINEAR", "MAG_FILTER": "GL_LINEAR", "WRAP_S": "GL_REPEAT", "WRAP_T": "GL_CLAMP_TO_EDGE"}
+        },
+        "meshes": {
+            "ground": {"type": "plane", "uvScale": 12},
+            "rock": "assets/models/rock.obj",
+            "tree": "assets/models/tree.obj",
+            "sign": {"type": "plane"}
+        },
+        "materials": {
+            "ground": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "ground", "specular": "ground_specular", "roughness": "ground_roughness", "ambientOcclusion": "ground_ao", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "rock": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "rock_albedo", "specular": "rock_specular", "roughness": "rock_roughness", "ambientOcclusion": "rock_ao", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "tree": {"type": "lit", "shader": "lit", "sampler": "default", "albedo": "tree_albedo", "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}}},
+            "text": {"type": "textured", "shader": "textured", "texture": "text", "sampler": "sky", "transparent": true, "pipelineState": {"faceCulling": {"enabled": true}, "depthTesting": {"enabled": true}, "blending": {"enabled": true}, "depthMask": false}}
+        }
+    },
+    "world": [
+        { "name": "camera", "position": [0, 1.9, 6], "rotation": [4, 0, 0],
+          "components": [ {"type": "Camera", "cameraType": "perspective", "fovY": 60, "near": 0.1, "far": 120} ] },
+        { "name": "moon", "rotation": [-40, 35, 0],
+          "components": [ {"type": "Light", "lightType": "directional", "color": [0.12, 0.13, 0.22]} ] },
+        { "name": "text", "position": [0, 3.1, 1.5], "rotation": [90, 0, 0], "scale": [4.4, 1, 2.2],
+          "components": [ {"type": "Mesh Renderer", "mesh": "sign", "material": "text"} ] },
+        { "name": "island", "scale": [40, 1, 40],
+          "components": [ {"type": "Mesh Renderer", "mesh": "ground", "material": "ground"} ] },
+        { "name": "dropped lantern", "position": [0, 2.6, -0.5], "rotation": [-75, 0, 0],
+          "components": [ {"type": "Light", "lightType": "spot", "color": [1.6, 0.5, 0.35], "attenuation": [1, 0.05, 0.03], "coneAngles": [15, 40]} ] },
+        { "name": "rock 1", "position": [0, 0, -2], "rotation": [0, 0, 0], "scale": [1.6, 1.6, 1.6],
+          "components": [ {"type": "Mesh Renderer", "mesh": "rock", "material": "rock"} ] },
+        { "name": "rock 2", "position": [-2.4, 0, -1.4], "rotation": [0, 67, 0], "scale": [0.8, 0.8, 0.8],
+          "components": [ {"type": "Mesh Renderer", "mesh": "rock", "material": "rock"} ] },
+        { "name": "rock 3", "position": [2.6, 0, -2.6], "rotation": [0, 134, 0], "scale": [1.0, 1.0, 1.0],
+          "components": [ {"type": "Mesh Renderer", "mesh": "rock", "material": "rock"} ] },
+        { "name": "tree 4", "position": [-5, 0, -4], "rotation": [0, 201, 0], "scale": [1.4, 1.4, 1.4],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "tree 5", "position": [5.5, 0, -5], "rotation": [0, 268, 0], "scale": [1.5, 1.5, 1.5],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "tree 6", "position": [-2.5, 0, -8], "rotation": [0, 335, 0], "scale": [1.3, 1.3, 1.3],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] },
+        { "name": "tree 7", "position": [3, 0, -9], "rotation": [0, 42, 0], "scale": [1.6, 1.6, 1.6],
+          "components": [ {"type": "Mesh Renderer", "mesh": "tree", "material": "tree"} ] }
+    ],
+    "renderer": {
+        "ambientLight": [0.05, 0.04, 0.07],
+        "sky": {"texture": "night_sky", "sampler": "sky", "tint": [0.6, 0.4, 0.45, 1]},
+        "postprocess": {"enabled": true, "fs": "shaders/postprocess.frag", "uniforms": {"uVignetteStrength": 0.8, "uVignetteRadius": 0.35, "uVignetteSoftness": 0.4}}
+    },
+    "game": {
+        "nextScene": "assets/scenes/crystal-collector.json"
+    }
+}

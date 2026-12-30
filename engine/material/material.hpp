@@ -8,6 +8,7 @@
 //   Material          (32) abstract base: shader + pipeline state + "transparent" flag
 //   TintedMaterial    (33) one solid color:            uniform vec4 tint
 //   TexturedMaterial  (34) a texture times a color:    + sampler2D tex, alphaThreshold
+//   LitMaterial       (Phase 3, R1) five texture maps, colored by the lights of the scene
 //
 // The forward renderer draws an object like this:
 //     material->setup();                         // pipeline state, shader, uniforms, textures
@@ -47,6 +48,10 @@ namespace our {
 
         virtual ~Material() = default;
 
+        // Phase 3: true if the shader needs the lights, the camera position and the model matrix.
+        // The renderer sends them only to these materials.
+        virtual bool isLit() const { return false; }
+
         // Applies the pipeline state, activates the shader and sends this material's uniforms.
         // Derived materials call Material::setup() first and then add their own uniforms.
         virtual void setup() const;
@@ -75,10 +80,28 @@ namespace our {
         void deserialize(const nlohmann::json& data, const std::string& name) override;
     };
 
+    // ---- Phase 3, R1 and R3 ----
+    // Every map is optional in the scene file. A missing map becomes a 1x1 texture that changes
+    // nothing: white albedo, roughness and ambient occlusion, black specular and emission.
+    //   "rock": { "type": "lit", "shader": "lit", "sampler": "default", "albedo": "rock_albedo",
+    //             "specular": "rock_specular", "roughness": "rock_roughness",
+    //             "ambientOcclusion": "rock_ao", "emission": "rock_emission", "pipelineState": { ... } }
+    class LitMaterial : public Material {
+    public:
+        // The index of a map is also its texture unit.
+        enum Map { ALBEDO, SPECULAR, ROUGHNESS, AMBIENT_OCCLUSION, EMISSION, MAP_COUNT };
+
+        Texture2D* maps[MAP_COUNT] = {};   // NOT owned; never null after deserialize
+        Sampler* sampler = nullptr;        // NOT owned; used for all five maps
+
+        bool isLit() const override { return true; }
+        void setup() const override;
+        void deserialize(const nlohmann::json& data, const std::string& name) override;
+    };
+
     // ---- task 35: factory by type name ----
-    // "tinted" -> new TintedMaterial, "textured" -> new TexturedMaterial.
-    // To add a material type later (e.g. a lit material in Phase 3), add ONE line in
-    // registerAllMaterials() in material.cpp.
+    // "tinted" -> new TintedMaterial, "textured" -> new TexturedMaterial, "lit" -> new LitMaterial.
+    // To add a material type, add ONE line in materialRegistry() in material.cpp.
     using MaterialCreator = std::function<Material*()>;
     std::map<std::string, MaterialCreator>& materialRegistry();
 

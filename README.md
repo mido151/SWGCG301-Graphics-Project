@@ -12,25 +12,29 @@ The course project is split into three phases. Phase 3 turns the engine into a s
 |---|---|---|
 | 1 | Window, OpenGL context, shaders, 2D shapes, keyboard and mouse input | Done (`phase1_shapes`) |
 | 2 | ECS engine: scene from a JSON file, assets, materials, forward renderer, camera, sky, post-processing | Done (on `master`) |
-| 3 | Lighting, texture maps, 3D models, collision and a playable game | In progress |
+| 3 | Lighting, texture maps, 3D models, collision and a playable game | Done |
 
 ### Phase 3 tasks
 
-Only the tasks whose code is in this branch are marked done. The others are planned or being written on their owners' branches.
+"Planned for" is the member who was given the task in the Phase 3 workload. The H and R tasks were added to `master`
+in Mohamed's commits.
 
-| Task | Owner | Status |
+| Task | Planned for | Where it is |
 |---|---|---|
-| N1 Lit shader (Blinn-Phong, directional / point / spot) | Nour | Done: `assets/shaders/lit.vert`, `lit.frag` |
-| N2 Five texture maps in the shader | Nour | Done: `lit.frag` |
-| N3 Texture maps | Nour | Done: `tools/make_phase3_assets.py` |
-| N4 Rock and tree models | Nour | Done: `assets/models/rock.obj`, `tree.obj` |
-| N5 README | Nour | Done (this file) |
-| H1-H5 Light component, walking player, collision, timer vignette, tests | Hesham | Not in this branch yet |
-| R1-R5 Lit material, lights in the renderer, default maps, lighting test | Rahma | Not in this branch yet |
-| M1-M7 Game rules, level, win / lose scenes, report, submission | Mohamed | Not in this branch yet |
-
-Until R1 and R2 are merged, the game cannot draw `"lit"` materials. `nour_lighting_demo` shows the lighting
-now by sending the lit shader's uniforms by hand.
+| N1, N2 Lit shader, three light types, five texture maps | Nour | `assets/shaders/lit.vert`, `lit.frag` |
+| N3, N4 Texture maps, rock and tree models | Nour | `tools/make_phase3_assets.py`, `assets/` |
+| N5 README | Nour | this file |
+| H1 Light component | Hesham | `engine/components/light.*` |
+| H2 Walking player | Hesham | `"walk"` in the Free Camera Controller |
+| H3 Collision | Hesham | `engine/components/collider.*`, `engine/systems/collision-system.*` |
+| H4 Dark edges when time is low | Hesham | `ForwardRenderer::setVignetteStrength`, used by the game system |
+| H5 Collision and light tests | Hesham | `tests/game-test.cpp` |
+| R1, R3 Lit material and default maps | Rahma | `LitMaterial` in `engine/material/material.*` |
+| R2 Lights in the forward renderer | Rahma | `engine/renderer/forward-renderer.*` |
+| R4, R5 Lighting tests, Phase 2 scenes checked again | Rahma | `tests/renderer-test.cpp`, `assets/scenes/test-lighting.json` |
+| M1 Shared names | Mohamed | `docs/scene-format.md` |
+| M2, M3 Collecting, timer, win and lose | Mohamed | `engine/components/collectible.*`, `engine/systems/game-system.*` |
+| M4 Level, win and lose scenes | Mohamed | `assets/scenes/` |
 
 ## Project structure
 
@@ -39,8 +43,8 @@ main.cpp            the game (Phase 2 / 3): loads a scene and runs the systems
 engine/             the engine library
   app/              application, game loop, input, config (config/app.json)
   ecs/              entities, components, transform, world
-  components/       camera, mesh renderer, free camera controller, movement
-  systems/          free camera controller, movement
+  components/       camera, mesh renderer, free camera controller, movement, light, collider, collectible
+  systems/          free camera controller, movement, collision, game rules
   material/         materials and pipeline state
   renderer/         forward renderer
   shader/ texture/ mesh/ sky/   GPU wrappers, OBJ loading, the night sky
@@ -55,8 +59,8 @@ config/app.json     default scene, window size, OpenGL debug on/off
 shaders/            post-processing shaders
 Rendering/          framebuffer and fullscreen triangle for post-processing
 demos/              standalone test programs (nour_demo, nour_lighting_demo)
-tests/              automatic tests (ecs_test, free_camera_controller_test, renderer_test)
-tools/              make_phase3_assets.py: makes the Phase 3 textures and models
+tests/              automatic tests (ecs_test, free_camera_controller_test, renderer_test, game_test)
+tools/              make_phase3_assets.py (textures, models), make_text_textures.py (words in the scenes)
 docs/               scene file format and renderer test notes
 phase1/             the Phase 1 program (five 2D shapes)
 vendor/             GLFW, GLAD, GLM, stb_image, tinyobjloader, nlohmann/json
@@ -82,7 +86,7 @@ folder at startup, so you can run them from anywhere. `phase1_shapes` must be ru
 | `SWGCG301-Graphics-Project` | The game. Give a scene file as the first argument to open another scene |
 | `nour_lighting_demo` | Phase 3 lighting test: lit shader, five maps, rock and tree models |
 | `nour_demo` | Phase 2 asset and sky test |
-| `ecs_test`, `free_camera_controller_test`, `renderer_test` | Automatic tests; each ends with a pass / fail summary |
+| `ecs_test`, `free_camera_controller_test`, `renderer_test`, `game_test` | Automatic tests; each ends with a pass / fail summary |
 | `phase1_shapes` | The Phase 1 program |
 
 The game and the demos accept `--frames N` (quit after N frames) and `--no-gl-debug`.
@@ -93,13 +97,16 @@ The game and the demos accept `--frames N` (quit after N frames) and `--no-gl-de
 
 | Input | Action |
 |---|---|
-| `W` `A` `S` `D` | Move |
+| `W` `A` `S` `D` | Walk |
 | Mouse | Look around |
-| `Q` / `E` | Down / up (H2 will turn these off in walking mode) |
-| `Shift` | Move faster |
+| `Shift` | Run |
+| Mouse wheel | Zoom |
+| `Enter` | Play again (win and lose screens) |
 | `F1` | Lock or free the mouse cursor |
 | `F5` | Reload the scene file |
 | `Esc` | Quit |
+
+In the test scenes the camera flies: `Q` / `E` move down / up and the mouse is not locked at the start.
 
 ### `nour_lighting_demo`
 
@@ -118,14 +125,15 @@ glowing crystals, because emission does not need any light.
 
 Keys `1` to `5` choose a shape (triangle, hexagon, star, heart, smiley face), the shape follows the mouse, `Esc` quits.
 
-## How to play (planned)
+## How to play
 
-This is the planned game. The rules (Mohamed, M2 / M3) and collision (Hesham, H3) are not in this branch yet.
+1. You stand on a small island at night. The moon, your lantern and the glowing crystals light the scene.
+2. Walk with `W` `A` `S` `D` and look with the mouse. Trees and rocks block your way.
+3. Walk into a crystal to collect it. The window title shows the crystals, the score and the time left.
+4. Collect all 12 crystals in 90 seconds to win. In the last 30 seconds the edges of the screen turn dark. If the time
+   runs out, you lose. Press `Enter` to play again.
 
-1. You stand on a small island at night. The moon, a lantern and the glowing crystals light the scene.
-2. Walk around with `W` `A` `S` `D` and the mouse. Trees and rocks block your way.
-3. Walk into a crystal to collect it. The window title shows the crystals left and the time left.
-4. Collect every crystal before the timer reaches zero to win. If time runs out, you lose. Press `Enter` to play again.
+The level, its rules and both end screens are JSON files, so you can change them without building again.
 
 ## Lighting (Phase 3, Nour)
 
@@ -142,8 +150,8 @@ The five maps (texture units 0 to 4): **albedo** is the color; **specular** is t
 **roughness** sets the shininess, `mix(128, 4, roughness)`; **ambient occlusion** darkens only the ambient light;
 **emission** is added at the end.
 
-The uniform and scene-file names are the shared names in the Phase 3 workload, so Rahma's lit material can use
-these shaders unchanged.
+The uniform and scene-file names are the shared names in the Phase 3 workload, so
+`LitMaterial` uses these shaders unchanged. The renderer collects every `Light` in the scene and sends them once per frame.
 
 ## Where the models and textures came from
 
@@ -155,6 +163,7 @@ Nothing was downloaded. Every model and texture was made by our team, so no outs
 | `textures/rock_albedo.png`, `rock_specular.png`, `rock_roughness.png`, `rock_ao.png` | Made by `tools/make_phase3_assets.py` from seamless random noise |
 | `textures/ground_specular.png`, `ground_roughness.png`, `ground_ao.png` | Made by `tools/make_phase3_assets.py` from `ground.png` |
 | `textures/tree_albedo.png` | Made by `tools/make_phase3_assets.py` (left half bark, right half leaves) |
+| `textures/text_help.png`, `text_win.png`, `text_lose.png` | Made by `tools/make_text_textures.py` with the font that comes with Pillow |
 | `textures/crystal_emission.png` | Made by `tools/make_phase3_assets.py` from `crystal.png` |
 | `models/crystal.obj` | Made by Nour in Phase 2 (generated; see the comment at the top of the file) |
 | `textures/ground.png`, `crystal.png`, `night_sky.png` | Made by Nour in Phase 2 with a small image script (the script is not in the repository) |
@@ -183,9 +192,9 @@ python tools/make_phase3_assets.py
 - [x] Phase 1: window, shaders, 2D shapes, input
 - [x] Phase 2: ECS, scene files, assets, materials, forward renderer, sky, post-processing
 - [x] Phase 3: lit shader, texture maps, rock and tree models (Nour)
-- [ ] Phase 3: Light component, walking player, collision, timer vignette (Hesham)
-- [ ] Phase 3: lit material and lights in the forward renderer (Rahma)
-- [ ] Phase 3: game rules, level, win and lose scenes, report (Mohamed)
+- [x] Phase 3: Light component, walking player, collision, timer vignette
+- [x] Phase 3: lit material and lights in the forward renderer
+- [x] Phase 3: game rules, level, win and lose scenes
 
 ## Credits
 

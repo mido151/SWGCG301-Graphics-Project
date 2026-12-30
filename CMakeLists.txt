@@ -67,6 +67,11 @@ add_library(engine STATIC
     engine/systems/free-camera-controller-system.cpp # Hesham: mouse look (task 59)
     engine/systems/movement-system.cpp            # Hesham: optional generic movement helper (task 40)
     engine/components/mesh-renderer.cpp
+    engine/components/light.cpp                 # Phase 3: Light component (H1)
+    engine/components/collider.cpp              # Phase 3: collision (H3)
+    engine/systems/collision-system.cpp
+    engine/components/collectible.cpp           # Phase 3: game rules (M2, M3)
+    engine/systems/game-system.cpp
     engine/renderer/forward-renderer.cpp        # Rahma: forward renderer (tasks 41-48)
 )
 # PUBLIC: anything that links to "engine" also gets these include folders and glfw.
@@ -125,3 +130,7 @@ target_link_libraries(free_camera_controller_test PRIVATE engine)
 add_executable(renderer_test tests/renderer-test.cpp)
 target_link_libraries(renderer_test PRIVATE engine)
 copy_game_data(renderer_test)
+
+# Phase 3 tests (no window needed): lights from JSON, collision and the game rules (H5, M2, M3).
+add_executable(game_test tests/game-test.cpp)
+target_link_libraries(game_test PRIVATE engine)

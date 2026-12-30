@@ -11,6 +11,7 @@
 #include "../app/application.hpp"
 #include "../common/errors.hpp"
 #include "../components/camera.hpp"
+#include "../components/light.hpp"
 #include "../components/mesh-renderer.hpp"
 #include "../ecs/entity.hpp"
 #include "../ecs/world.hpp"
@@ -148,6 +149,8 @@ namespace our {
         warnedNoCamera = false;
         sky.reset();
         clearColor = {0.05f, 0.07f, 0.15f, 1.0f};
+        ambientLight = {0.05f, 0.05f, 0.1f};
+        warnedTooManyLights = false;
         postprocessSettings = PostProcessSettings{};
         if (!sceneData.contains("renderer")) return;
 
@@ -156,6 +159,12 @@ namespace our {
             const auto& c = config["clearColor"];
             if (!c.is_array() || c.size() != 4) fail("\"clearColor\" in \"renderer\" must be 4 numbers, like [0, 0, 0, 1]. Got: " + c.dump());
             clearColor = {c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>()};
+        }
+        if (config.contains("ambientLight")) {   // Phase 3, R2
+            const auto& a = config["ambientLight"];
+            if (!a.is_array() || a.size() != 3 || !a[0].is_number() || !a[1].is_number() || !a[2].is_number())
+                fail("\"ambientLight\" in \"renderer\" must be 3 numbers, like [0.05, 0.05, 0.1]. Got: " + a.dump());
+            ambientLight = {a[0].get<float>(), a[1].get<float>(), a[2].get<float>()};
         }
         if (config.contains("sky")) sky = std::make_unique<SkyRenderer>(config["sky"]);   // Nour (tasks 49-52)
         if (config.contains("postprocess")) {
@@ -213,6 +222,7 @@ namespace our {
         // Every pointer below points into the world or the assets, which are about to be deleted.
         opaqueCommands.clear();
         transparentCommands.clear();
+        lights.clear();
         sky.reset();   // frees the sky's own shader and sphere before the context goes away
     }
 
@@ -237,12 +247,15 @@ namespace our {
     CameraComponent* ForwardRenderer::collect(World& world) {
         opaqueCommands.clear();
         transparentCommands.clear();
+        lights.clear();
         CameraComponent* camera = nullptr;
 
         // Task 41: one loop over the entities finds the camera and every drawable.
         for (const auto& entity : world.getEntities()) {
             if (world.isMarkedForRemoval(entity.get())) continue;   // deleted at the end of this frame
             if (!camera) camera = entity->getComponent<CameraComponent>();
+
+            if (auto* light = entity->getComponent<LightComponent>()) lights.push_back(light);   // Phase 3, R2
 
             auto* renderer = entity->getComponent<MeshRendererComponent>();
             if (!renderer || !renderer->mesh || !renderer->material) continue;
@@ -255,6 +268,13 @@ namespace our {
 
             // Task 43: the material decides which pass the object belongs to.
             (renderer->material->transparent ? transparentCommands : opaqueCommands).push_back(command);
+        }
+        if (lights.size() > size_t(MAX_LIGHTS)) {
+            if (!warnedTooManyLights)
+                warn("The scene has " + std::to_string(lights.size()) + " lights, but the shader supports " +
+                     std::to_string(MAX_LIGHTS) + ". Only the first " + std::to_string(MAX_LIGHTS) + " are used.");
+            warnedTooManyLights = true;
+            lights.resize(MAX_LIGHTS);
         }
         if (!camera) return nullptr;
 
@@ -283,11 +303,47 @@ namespace our {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
 
+    // Phase 3, R2: everything about the lights that is the same for every object in this frame.
+    void ForwardRenderer::sendLights(ShaderProgram& shader, const glm::vec3& cameraPosition) const {
+        shader.set("cameraPosition", cameraPosition);
+        shader.set("ambientLight", ambientLight);
+        shader.set("lightCount", int(lights.size()));
+        for (size_t i = 0; i < lights.size(); ++i) {
+            const LightComponent& light = *lights[i];
+            const std::string name = "lights[" + std::to_string(i) + "].";
+            shader.set(name + "type", int(light.lightType));
+            shader.set(name + "position", light.getWorldPosition());
+            shader.set(name + "direction", light.getWorldDirection());
+            shader.set(name + "color", light.color);
+            shader.set(name + "attenuation", light.attenuation);
+            shader.set(name + "coneAngles", light.coneAngles);
+        }
+    }
+
     // Task 46: draw one object.
-    static void drawCommand(const RenderCommand& command, const glm::mat4& viewProjection) {
+    // litShaderReady = the shader that already has this frame's lights. A uniform keeps its value
+    // in its program, so the lights are sent once, not again for every rock and tree.
+    void ForwardRenderer::drawCommand(const RenderCommand& command, const glm::mat4& viewProjection,
+                                      const glm::vec3& cameraPosition, ShaderProgram*& litShaderReady) const {
         command.material->setup();   // pipeline state + shader + material uniforms + textures
+        if (command.material->isLit()) {
+            ShaderProgram& shader = *command.material->shader;
+            if (litShaderReady != &shader) {
+                sendLights(shader, cameraPosition);
+                litShaderReady = &shader;
+            }
+            shader.set("objectToWorld", command.localToWorld);
+            // Normals need the inverse transpose, so they stay perpendicular to the surface when
+            // the object is scaled differently on each axis.
+            shader.set("objectToWorldInvTranspose", glm::transpose(glm::inverse(command.localToWorld)));
+        }
         command.material->shader->set("transform", viewProjection * command.localToWorld);
         command.mesh->draw();
+    }
+
+    void ForwardRenderer::setVignetteStrength(float strength) {   // Phase 3, H4
+        postprocessSettings.enabled = true;
+        postprocessSettings.vignetteStrength = std::clamp(strength, 0.0f, 1.0f);
     }
 
     void ForwardRenderer::update(Application& app, World& world, float deltaTime) {
@@ -336,6 +392,9 @@ namespace our {
         postprocessShader->use();
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, sceneFramebuffer->getColorTextureId());
+        // The last object may have left its sampler on unit 0. A sampler with mipmap filtering on
+        // this texture (which has no mipmaps) would make the whole screen black.
+        glBindSampler(0, 0);
         postprocessShader->set("uSceneTexture", 0);
         // A disabled effect uses the same presentation pass with zero strength, leaving scene color unchanged.
         postprocessShader->set("uVignetteStrength", postprocessSettings.enabled
@@ -374,17 +433,17 @@ namespace our {
         glm::mat4 projection = camera->getProjectionMatrix(size);   // aspect = size.x / size.y
         glm::mat4 viewProjection = projection * view;
 
+        const glm::vec3 cameraPosition = glm::vec3(camera->getOwner()->getLocalToWorldMatrix() * glm::vec4(0, 0, 0, 1));
+        ShaderProgram* litShaderReady = nullptr;
+
         // Task 45: 1) opaque near -> far
-        for (const auto& command : opaqueCommands) drawCommand(command, viewProjection);
+        for (const auto& command : opaqueCommands) drawCommand(command, viewProjection, cameraPosition, litShaderReady);
 
         // 2) sky: after the opaque objects, so pixels already covered fail the depth test.
-        if (sky) {
-            glm::vec3 cameraPosition = glm::vec3(camera->getOwner()->getLocalToWorldMatrix() * glm::vec4(0, 0, 0, 1));
-            sky->draw(view, projection, cameraPosition);
-        }
+        if (sky) sky->draw(view, projection, cameraPosition);
 
         // 3) transparent far -> near, each blended over everything behind it.
-        for (const auto& command : transparentCommands) drawCommand(command, viewProjection);
+        for (const auto& command : transparentCommands) drawCommand(command, viewProjection, cameraPosition, litShaderReady);
 
         // Leave the masks on so other systems (and next frame's clear) start from a clean state.
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

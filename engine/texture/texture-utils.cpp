@@ -43,4 +43,16 @@ namespace our::texture_utils {
         stbi_image_free(pixels);   // the GPU has its own copy now
         return texture;
     }
+
+    Texture2D* solidColor(unsigned char r, unsigned char g, unsigned char b, unsigned char a) {
+        const unsigned char pixel[4] = {r, g, b, a};
+        auto* texture = new Texture2D();
+        texture->bind();
+        // A 1x1 image already has every mipmap level, so it works with any sampler filter.
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        Texture2D::unbind();
+        return texture;
+    }
 }

@@ -4,7 +4,10 @@
 
 #include "../common/errors.hpp"
 #include "../components/camera.hpp"          // minimal versions by Rahma, owned by Hesham (tasks 36-38)
+#include "../components/collectible.hpp"
+#include "../components/collider.hpp"
 #include "../components/free-camera-controller.hpp"
+#include "../components/light.hpp"
 #include "../components/mesh-renderer.hpp"
 #include "../components/movement.hpp"
 
@@ -21,6 +24,9 @@ namespace our {
         registerComponent<MeshRendererComponent>("Mesh Renderer");    // Hesham (task 36)
         registerComponent<FreeCameraControllerComponent>("Free Camera Controller"); // Hesham (task 39)
         registerComponent<MovementComponent>("Movement"); // Hesham (task 40)
+        registerComponent<LightComponent>("Light");                   // Phase 3, H1
+        registerComponent<ColliderComponent>("Collider");             // Phase 3, H3
+        registerComponent<CollectibleComponent>("Collectible");       // Phase 3, M2
     }
 
     Component* createComponent(const std::string& typeName) {

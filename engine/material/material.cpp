@@ -7,6 +7,7 @@
 #include "../common/errors.hpp"
 #include "../shader/shader.hpp"
 #include "../texture/sampler.hpp"
+#include "../texture/texture-utils.hpp"
 #include "../texture/texture2d.hpp"
 
 namespace our {
@@ -75,6 +76,51 @@ namespace our {
         alphaThreshold = data.value("alphaThreshold", 0.0f);
     }
 
+    // ---------------------------------------------------------------- Phase 3, R1 and R3: LitMaterial
+
+    // In the order of LitMaterial::Map: the field in the scene file, the uniform in lit.frag, and
+    // whether a missing map is white or black.
+    struct MapInfo { const char* field; const char* uniform; bool defaultIsWhite; };
+    static const MapInfo LIT_MAPS[LitMaterial::MAP_COUNT] = {
+        {"albedo",           "material.albedo",           true},
+        {"specular",         "material.specular",         false},
+        {"roughness",        "material.roughness",        true},
+        {"ambientOcclusion", "material.ambientOcclusion", true},
+        {"emission",         "material.emission",         false},
+    };
+
+    // R3: the 1x1 textures are created when a material first needs them. The asset loader owns
+    // them, so clearAllAssets() frees them like every other texture.
+    static Texture2D* defaultMap(bool white) {
+        const std::string name = white ? "(default white)" : "(default black)";
+        if (!AssetLoader<Texture2D>::has(name)) {
+            const unsigned char c = white ? 255 : 0;
+            AssetLoader<Texture2D>::add(name, texture_utils::solidColor(c, c, c));
+        }
+        return AssetLoader<Texture2D>::get(name);
+    }
+
+    void LitMaterial::setup() const {
+        Material::setup();
+        for (int unit = 0; unit < MAP_COUNT; ++unit) {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            maps[unit]->bind();
+            if (sampler) sampler->bind(unit); else Sampler::unbind(unit);
+            shader->set(LIT_MAPS[unit].uniform, unit);
+        }
+        glActiveTexture(GL_TEXTURE0);   // the rest of the engine works on unit 0
+    }
+
+    void LitMaterial::deserialize(const nlohmann::json& data, const std::string& name) {
+        Material::deserialize(data, name);
+        for (int i = 0; i < MAP_COUNT; ++i) {
+            const char* field = LIT_MAPS[i].field;
+            maps[i] = data.contains(field) ? AssetLoader<Texture2D>::get(data[field].get<std::string>())
+                                           : defaultMap(LIT_MAPS[i].defaultIsWhite);
+        }
+        if (data.contains("sampler")) sampler = AssetLoader<Sampler>::get(data["sampler"].get<std::string>());
+    }
+
     // ---------------------------------------------------------------- task 35: factory + loader
 
     std::map<std::string, MaterialCreator>& materialRegistry() {
@@ -82,6 +128,7 @@ namespace our {
         static std::map<std::string, MaterialCreator> registry = {
             {"tinted",   []() -> Material* { return new TintedMaterial(); }},
             {"textured", []() -> Material* { return new TexturedMaterial(); }},
+            {"lit",      []() -> Material* { return new LitMaterial(); }},          // Phase 3, R1
         };
         return registry;
     }
