@@ -98,6 +98,12 @@ function(copy_game_data TARGET_NAME)
 endfunction()
 copy_game_data(nour_demo)
 
+# Nour's Phase 3 test (N1-N4): lit shader, five maps, rock/tree models. Sends the lit uniforms by
+# hand, so it works before the lit material and lights in the renderer are merged.
+add_executable(nour_lighting_demo demos/nour-lighting-demo.cpp)
+target_link_libraries(nour_lighting_demo PRIVATE engine)
+copy_game_data(nour_lighting_demo)
+
 # ---- The game (Mohamed): main.cpp + the engine library ----
 add_executable(SWGCG301-Graphics-Project main.cpp)
 target_link_libraries(SWGCG301-Graphics-Project PRIVATE engine)
